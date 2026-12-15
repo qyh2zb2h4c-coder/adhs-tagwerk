@@ -32,7 +32,7 @@ struct CelebrationToast: View {
             guard let newValue else { return }
             visible = newValue
             let id = newValue.id
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
+            runAfter(2.4) {
                 if visible?.id == id {
                     visible = nil
                     store.celebration = nil
@@ -95,10 +95,10 @@ struct ConfettiView: View {
                   drift: CGFloat.random(in: -80...80),
                   isCircle: Bool.random())
         }
-        DispatchQueue.main.async {
+        runAfter(0.02) {
             animate = true
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) {
+        runAfter(3.2) {
             pieces = []
             animate = false
         }

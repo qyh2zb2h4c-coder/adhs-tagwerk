@@ -179,3 +179,13 @@ enum Haptics {
         UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
     }
 }
+
+// MARK: - Verzögert auf dem Main Actor ausführen
+
+@MainActor
+func runAfter(_ seconds: Double, _ action: @escaping @MainActor () -> Void) {
+    Task { @MainActor in
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        action()
+    }
+}

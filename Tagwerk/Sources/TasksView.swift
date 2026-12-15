@@ -109,7 +109,7 @@ struct TaskRow: View {
             Button {
                 checking = true
                 Haptics.success()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                runAfter(0.35) {
                     store.complete(task.id)
                     checking = false
                 }

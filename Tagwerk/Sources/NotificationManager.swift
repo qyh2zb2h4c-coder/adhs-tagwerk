@@ -25,9 +25,9 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         center.setNotificationCategories([taskCat, routineCat])
     }
 
-    func requestPermission(completion: ((Bool) -> Void)? = nil) {
+    func requestPermission(completion: (@MainActor (Bool) -> Void)? = nil) {
         center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
-            DispatchQueue.main.async { completion?(granted) }
+            Task { @MainActor in completion?(granted) }
         }
     }
 
