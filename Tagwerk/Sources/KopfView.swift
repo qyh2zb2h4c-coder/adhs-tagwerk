@@ -95,9 +95,9 @@ struct KopfView: View {
                     .font(.caption.weight(.bold)).foregroundStyle(TW.muted)
             }
             Text("Tippe die Art an, um sie zu ändern.").font(.caption).foregroundStyle(TW.muted)
-            ForEach(Array(items.prefix(shown).enumerated()), id: \.element.id) { i, it in
-                ThoughtRow(item: $items[i], onRemove: {
-                    items.remove(at: i)
+            ForEach(Array(items.prefix(shown))) { it in
+                ThoughtRow(item: binding(for: it), onRemove: {
+                    items.removeAll { $0.id == it.id }
                     shown = min(shown, items.count)
                 })
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -108,6 +108,14 @@ struct KopfView: View {
                 }
             }
         }
+    }
+
+    private func binding(for it: ThoughtItem) -> Binding<ThoughtItem> {
+        Binding(
+            get: { items.first { $0.id == it.id } ?? it },
+            set: { new in
+                if let i = items.firstIndex(where: { $0.id == it.id }) { items[i] = new }
+            })
     }
 
     private func acceptedCard(_ n: Int) -> some View {
