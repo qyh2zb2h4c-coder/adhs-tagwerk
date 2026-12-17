@@ -34,6 +34,12 @@ private struct QuotaRow: View {
                 Text("noch \(TimeFmt.duration(rest)) diese Woche").font(.caption.weight(.bold))
                     .foregroundStyle(rest > 0 ? TW.orangeDark : TW.green)
             }
+            if let b = booked, b.clockiID != nil {
+                HStack {
+                    Image(systemName: "checkmark.seal.fill").foregroundStyle(TW.violet)
+                    Text("\(TimeFmt.hm(b.minute)) bis \(TimeFmt.hm(b.minute + b.minutes)) · aus Clocki").font(.subheadline.weight(.semibold))
+                }
+            } else {
             HStack(spacing: 6) {
                 ForEach([0, 120, 180, 240, 360], id: \.self) { m in
                     let on = (booked?.minutes ?? 0) == m
@@ -57,6 +63,7 @@ private struct QuotaRow: View {
                     }
                 Text("\(TimeFmt.hm(b.minute)) bis \(TimeFmt.hm(b.minute + b.minutes)), Tagwerk plant drumherum.")
                     .font(.caption).foregroundStyle(TW.muted)
+            }
             }
         }
         .onAppear {
@@ -163,6 +170,11 @@ struct WorkEditor: View {
                     }
                     Button("Neu anmelden") { showClocki = true }
                     Button("Clocki trennen", role: .destructive) { store.settings.clockiEnabled = false }
+                    TextField("Clocki-Adresse", text: Binding(
+                        get: { store.settings.clockiURL ?? ClockiScript.defaultURL },
+                        set: { store.settings.clockiURL = $0.isEmpty ? nil : $0 }))
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                        .font(.caption)
                 } else {
                     Button("Mit Clocki verbinden") { showClocki = true }
                 }
@@ -181,8 +193,8 @@ struct WorkEditor: View {
         let when = store.settings.clockiLastSync.map { "\(TimeFmt.weekdayShort($0)) \(TimeFmt.hm(TimeFmt.minuteOfDay($0)))" } ?? "noch nie"
         switch store.settings.clockiStatus {
         case "ok": return "abgeglichen \(when)"
-        case "nologin": return "bitte neu anmelden"
-        case "error": return "Fehler beim Abgleich"
+        case "nologin": return "für automatische Schichten einmal einloggen"
+        case "error": return "Clocki gerade nicht erreichbar"
         default: return "noch nicht abgeglichen"
         }
     }
@@ -248,6 +260,27 @@ struct SingleShiftSheet: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Kurzer Clocki-Status für Heute.
+struct ClockiStatusLine: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        if store.settings.clockiEnabled == true {
+            let s = store.settings
+            let when = s.clockiLastSync.map { TimeFmt.hm(TimeFmt.minuteOfDay($0)) } ?? ""
+            let text: String = {
+                switch s.clockiStatus {
+                case "ok": return "Nebenjob-Schichten aus Clocki · \(when) Uhr"
+                case "nologin": return "Für automatische Schichten einmal in Clocki einloggen (Ich › Schichten)"
+                case "error": return "Clocki gerade nicht erreichbar"
+                default: return "Clocki wird abgeglichen …"
+                }
+            }()
+            Label(text, systemImage: "arrow.triangle.2.circlepath")
+                .font(.caption).foregroundStyle(TW.muted).padding(.horizontal, 4)
         }
     }
 }

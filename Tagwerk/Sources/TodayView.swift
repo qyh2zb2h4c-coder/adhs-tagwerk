@@ -12,6 +12,7 @@ struct TodayView: View {
                     header
                     if !log.morningDone { morningBanner }
                     WorkAskCard()
+                    ClockiStatusLine()
                     if let reset = log.resetAt { resetBanner(reset) }
                     nextAnchorCard(plan)
                     freizeitCard(plan)
