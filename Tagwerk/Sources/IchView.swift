@@ -62,6 +62,16 @@ struct IchView: View {
                     Stepper("Abend-Planung ab \(store.settings.eveningHour):00", value: $store.settings.eveningHour, in: 16...23)
                     Stepper("Tag beginnt \(store.settings.dayStartHour):00", value: $store.settings.dayStartHour, in: 4...12)
                     Stepper("Tag endet \(store.settings.dayEndHour):00", value: $store.settings.dayEndHour, in: 16...24)
+                    TextField("Zuhause-Adresse (Start für Fahrzeiten)", text: Binding(
+                        get: { store.settings.homeAddress ?? "" },
+                        set: { store.settings.homeAddress = $0.isEmpty ? nil : $0 }))
+                    Toggle("Kurz vor dem Losfahren ab Standort rechnen", isOn: Binding(
+                        get: { store.settings.useLocation ?? false },
+                        set: { on in
+                            store.settings.useLocation = on
+                            if on { Task { await TravelService.shared.requestLocation() } }
+                        }))
+                    .tint(TW.orange)
                     NavigationLink("Feste Anker") { AnchorsEditor() }
                     NavigationLink("Haushalt") { ChoresEditor() }
                     NavigationLink("Kalender") { CalendarsEditor() }
@@ -96,6 +106,7 @@ struct IchView: View {
             }
             .navigationTitle("Ich")
             .onChange(of: store.settings) { _, _ in store.refreshNotifications() }
+            .onChange(of: store.anchors) { _, _ in Task { await store.refreshTravel() } }
         }
     }
 
@@ -127,7 +138,7 @@ struct AnchorsEditor: View {
                             Text(TimeFmt.hm(a.minute)).monospacedDigit().bold().frame(width: 50, alignment: .leading)
                             VStack(alignment: .leading) {
                                 Text(a.title)
-                                Text(weekdayText(a.weekdays) + (a.travel > 0 ? " · \(a.travel) Min Weg" : "") + (a.onlyInPhase ? " · nur in Übergangsphase" : ""))
+                                Text(weekdayText(a.weekdays) + (a.address != nil ? " · Fahrzeit live" : (a.travel > 0 ? " · \(a.travel) Min Weg" : "")) + (a.onlyInPhase ? " · nur in Übergangsphase" : ""))
                                     .font(.caption).foregroundStyle(TW.muted)
                             }
                         }
@@ -154,6 +165,8 @@ struct AnchorsEditor: View {
 
 struct AnchorDetail: View {
     @Binding var anchor: AnchorTemplate
+    @State private var checking = false
+    @State private var checked: String? = nil
 
     var body: some View {
         Form {
@@ -162,7 +175,29 @@ struct AnchorDetail: View {
                 get: { Calendar.german.date(bySettingHour: anchor.minute / 60, minute: anchor.minute % 60, second: 0, of: Date()) ?? Date() },
                 set: { anchor.minute = TimeFmt.minuteOfDay($0) }), displayedComponents: .hourAndMinute)
                 .environment(\.locale, Locale(identifier: "de_DE"))
-            Stepper("Weg: \(anchor.travel) Min", value: $anchor.travel, in: 0...90, step: 5)
+            Section {
+                TextField("Adresse, z. B. Kita Sonnenschein, Musterstraße 1, Nürnberg", text: Binding(
+                    get: { anchor.address ?? "" },
+                    set: { anchor.address = $0.isEmpty ? nil : $0; checked = nil }), axis: .vertical)
+                if let a = anchor.address, !a.isEmpty {
+                    Button(checking ? "Prüfe …" : "Adresse prüfen") {
+                        checking = true
+                        Task {
+                            let r = await TravelService.shared.check(a)
+                            checked = r.map { "Gefunden: \($0)" } ?? "Nicht gefunden, bitte genauer"
+                            checking = false
+                        }
+                    }
+                    if let checked { Text(checked).font(.caption).foregroundStyle(TW.muted) }
+                }
+                Stepper("\(anchor.earlyMinutes ?? 5) Min vor der Zeit ankommen", value: Binding(
+                    get: { anchor.earlyMinutes ?? 5 }, set: { anchor.earlyMinutes = $0 }), in: 0...30)
+                Stepper(anchor.address == nil ? "Weg: \(anchor.travel) Min" : "Weg ohne Karten: \(anchor.travel) Min", value: $anchor.travel, in: 0...90, step: 5)
+            } header: {
+                Text("Weg")
+            } footer: {
+                Text("Mit Adresse rechnet Tagwerk die Fahrzeit mit Verkehr über Apple Karten aus und richtet den Aufbruch danach. Ohne Netz gilt die feste Minutenzahl. Start ist deine Zuhause-Adresse unter Ich › Planung.")
+            }
             Stepper("Dauer vor Ort: \(anchor.duration) Min", value: $anchor.duration, in: 0...240, step: 5)
             Toggle("Nur in der Übergangsphase", isOn: $anchor.onlyInPhase).tint(TW.orange)
             Section("Tage") {

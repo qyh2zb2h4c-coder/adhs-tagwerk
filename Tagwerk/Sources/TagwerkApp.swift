@@ -9,12 +9,20 @@ enum PlanningKind: String, Identifiable {
 struct TagwerkApp: App {
     @State private var store = Store.shared
 
+    @MainActor static func backgroundRefresh() async {
+        Store.shared.now = Date()
+        await Store.shared.refreshTravel()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(store)
                 .tint(TW.orange)
                 .preferredColorScheme(.light)
+        }
+        .backgroundTask(.appRefresh(BackgroundRefresh.id)) {
+            await TagwerkApp.backgroundRefresh()
         }
     }
 }
@@ -78,6 +86,7 @@ struct RootView: View {
         store.rollOver()
         store.calendarVersion += 1
         store.refreshNotifications()
+        Task { await store.refreshTravel() }
         if store.isStalled { showStall = true }
         guard !askedThisOpen, store.planning == nil else { return }
         askedThisOpen = true

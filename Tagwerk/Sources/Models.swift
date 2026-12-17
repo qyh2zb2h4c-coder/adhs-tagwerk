@@ -99,6 +99,10 @@ struct AnchorTemplate: Codable, Identifiable, Hashable {
     var duration: Int = 15
     /// Gilt nur während der Übergangsphase
     var onlyInPhase = false
+    /// Zieladresse für die Fahrzeit mit Verkehr (Apple Karten)
+    var address: String? = nil
+    /// So viele Minuten vor der Zeit ankommen
+    var earlyMinutes: Int? = nil
 }
 
 enum AnchorSource { case routine, calendar, termin }
@@ -121,6 +125,12 @@ struct DayAnchor: Identifiable, Hashable {
     var calendarID: String? = nil
     /// Uhrzeit nur aus dem Betreff gelesen
     var rawTitle: String? = nil
+    /// Reine Fahrzeit (travel = drive + early)
+    var drive: Int = 0
+    /// Minuten zu früh ankommen
+    var early: Int = 0
+    /// Fahrzeit kommt live aus Apple Karten
+    var live = false
 }
 
 enum AnchorStatus: String, CaseIterable, Identifiable {
@@ -245,6 +255,9 @@ struct Settings: Codable, Hashable {
     var excludedCalendars: [String] = []
     /// Kalender, deren Termine immer optional sind (z. B. Spielpläne)
     var optionalCalendars: [String]? = nil
+    var homeAddress: String? = nil
+    /// Fahrzeit ab aktuellem Standort statt ab Zuhause
+    var useLocation: Bool? = nil
     var twitchChannel: String = ""
     var morningReminder = true
     var eveningReminder = true

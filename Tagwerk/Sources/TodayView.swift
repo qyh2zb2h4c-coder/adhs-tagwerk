@@ -92,11 +92,14 @@ struct TodayView: View {
                         .monospacedDigit()
                     Text(a.travel > 0 ? "Std bis\nAufbruch" : "Std noch").font(.subheadline.weight(.bold)).foregroundStyle(.white.opacity(0.8))
                 }
+                if a.travel > 0 {
+                    Pill(text: "Controller weg \(TimeFmt.hm(stop))", bg: TW.orange, fg: TW.ink)
+                }
                 HStack(spacing: 6) {
                     if a.travel > 0 {
-                        Pill(text: "Controller weg \(TimeFmt.hm(stop))", bg: TW.orange, fg: TW.ink)
-                        Pill(text: "\(a.travel) Min Weg", bg: .white.opacity(0.15), fg: .white)
                         Pill(text: "\(store.prepMinutes) Min Anziehen", bg: .white.opacity(0.15), fg: .white)
+                        Pill(text: "\(a.drive) Min Fahrt\(a.live ? " live" : "")", bg: .white.opacity(0.15), fg: .white)
+                        if a.early > 0 { Pill(text: "\(a.early) Min früher da", bg: .white.opacity(0.15), fg: .white) }
                     } else {
                         Pill(text: "\(TimeFmt.duration(left)) frei", bg: .white.opacity(0.15), fg: .white)
                     }
@@ -214,7 +217,7 @@ struct TimelineRowView: View {
             line(time: away, dot: TW.orange) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Aufbruch: Controller weg").font(.body.weight(.bold)).foregroundStyle(TW.orangeDark)
-                    Text("Anziehen \(store.prepMinutes) Min, Weg \(a.travel) Min").font(.caption).foregroundStyle(TW.muted)
+                    Text("Anziehen \(store.prepMinutes) Min, Fahrt \(a.drive) Min\(a.live ? " (live)" : "")\(a.early > 0 ? ", \(a.early) Min früher da" : "")").font(.caption).foregroundStyle(TW.muted)
                 }
                 Spacer()
                 Button { store.showAufbruch = true } label: { Image(systemName: "chevron.right") }

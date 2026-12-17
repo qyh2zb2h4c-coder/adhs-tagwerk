@@ -15,6 +15,7 @@ private struct Snapshot: Codable {
     var prepSamples: [Int]
     var ratios: [Double]
     var companions: [String: Companion]
+    var travelCache: [String: Int]?
 }
 
 @Observable
@@ -36,6 +37,8 @@ final class Store {
     var ratios: [Double] = [] { didSet { save() } }
     /// Gemerkte Begleitung pro Aufgabentitel
     var companions: [String: Companion] = [:] { didSet { save() } }
+    /// Live-Fahrzeit pro Anker und Tag (Schlüssel routineKey)
+    var travelCache: [String: Int] = [:] { didSet { save() } }
 
     // Nur zur Laufzeit
     var tab: AppTab = .heute
@@ -74,6 +77,7 @@ final class Store {
                 tasks = s.tasks; anchors = s.anchors; chores = s.chores; phase = s.phase
                 logs = s.logs; overrides = s.overrides; settings = s.settings
                 prepSamples = s.prepSamples; ratios = s.ratios; companions = s.companions
+                travelCache = s.travelCache ?? [:]
                 return
             }
             // Nicht lesbar: Sicherung behalten statt Daten zu verlieren
@@ -87,7 +91,7 @@ final class Store {
         guard !loading else { return }
         let s = Snapshot(tasks: tasks, anchors: anchors, chores: chores, phase: phase, logs: logs,
                          overrides: overrides, settings: settings, prepSamples: prepSamples,
-                         ratios: ratios, companions: companions)
+                         ratios: ratios, companions: companions, travelCache: travelCache)
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         if let data = try? enc.encode(s) {
@@ -205,8 +209,14 @@ final class Store {
         for a in anchors where a.weekdays.contains(wd) && (!a.onlyInPhase || phaseCovers(day)) {
             let key = routineKey(a.id, day)
             let o = overrides[key]
-            var d = DayAnchor(id: a.id.uuidString, title: a.title, minute: o?.minute ?? a.minute, travel: a.travel,
+            let liveDrive = a.address == nil ? nil : travelCache[key]
+            let drive = liveDrive ?? a.travel
+            let early = drive > 0 ? (a.earlyMinutes ?? 5) : 0
+            var d = DayAnchor(id: a.id.uuidString, title: a.title, minute: o?.minute ?? a.minute, travel: drive + early,
                               duration: a.duration, source: .routine)
+            d.drive = drive
+            d.early = early
+            d.live = liveDrive != nil
             d.key = key
             d.important = o?.important ?? false
             d.optional = o?.optional ?? false
@@ -240,6 +250,47 @@ final class Store {
     /// Anker, die wirklich Zeit blockieren
     func fixedAnchors(on day: Date) -> [DayAnchor] {
         anchors(on: day).filter { !$0.optional }
+    }
+
+    /// Holt die Fahrzeit mit Verkehr für heute und morgen neu.
+    func refreshTravel() async {
+        let home = settings.homeAddress?.trimmingCharacters(in: .whitespaces)
+        let useLoc = settings.useLocation ?? false
+        var changed = false
+        for day in [today, tomorrow] {
+            let wd = Calendar.german.component(.weekday, from: day)
+            for a in anchors where a.weekdays.contains(wd) && (!a.onlyInPhase || phaseCovers(day)) {
+                guard let addr = a.address, !addr.isEmpty else { continue }
+                let key = routineKey(a.id, day)
+                let minute = overrides[key]?.minute ?? a.minute
+                guard let arrive = Calendar.german.date(byAdding: .minute, value: minute, to: day), arrive > now else { continue }
+                let guess = travelCache[key] ?? a.travel
+                let depart = arrive.addingTimeInterval(-Double(guess + (a.earlyMinutes ?? 5)) * 60)
+                // Standort nur kurz vor dem Losfahren sinnvoll, sonst ab Zuhause
+                let soon = depart.timeIntervalSince(now) < 90 * 60
+                if let m = await TravelService.shared.driveMinutes(to: addr, from: home, useLocation: useLoc && soon, departure: depart) {
+                    if travelCache[key] != m { travelCache[key] = m; changed = true }
+                }
+            }
+        }
+        let keep = Set([TimeFmt.dayKey(today), TimeFmt.dayKey(tomorrow)])
+        let old = travelCache.keys.filter { k in !keep.contains(where: { k.hasSuffix($0) }) }
+        if !old.isEmpty { for k in old { travelCache.removeValue(forKey: k) }; changed = true }
+        if changed { refreshNotifications() }
+        scheduleBackgroundRefresh()
+    }
+
+    /// Nächster Zeitpunkt, an dem eine Neuberechnung im Hintergrund hilft.
+    func scheduleBackgroundRefresh() {
+        var best: Date? = nil
+        for day in [today, tomorrow] {
+            for a in fixedAnchors(on: day) where a.live {
+                let away = a.minute - a.travel - prepMinutes
+                guard let base = Calendar.german.date(byAdding: .minute, value: away - 40, to: day), base > now else { continue }
+                if best == nil || base < best! { best = base }
+            }
+        }
+        BackgroundRefresh.schedule(at: best)
     }
 
     func routineKey(_ id: UUID, _ day: Date) -> String { "routine|\(id)|\(TimeFmt.dayKey(day))" }
@@ -480,7 +531,8 @@ final class Store {
                 let steps: [(Int, String)] = [
                     (-15, "Noch 15 Minuten, dann Controller weg. Jetzt nichts Neues mehr anfangen."),
                     (-5, "Noch 5 Minuten. Runde zu Ende spielen, nicht die nächste."),
-                    (0, "Jetzt: Controller weg, anziehen. \(a.title) um \(TimeFmt.hm(a.minute)).")
+                    (0, "Jetzt: Controller weg, anziehen. \(a.title) um \(TimeFmt.hm(a.minute))" + (a.live ? ", Fahrt gerade \(a.drive) Min." : ".")),
+                    (prepMinutes, "Jetzt losfahren. Dann bist du \(a.early > 0 ? "\(a.early) Min vor" : "pünktlich um") \(TimeFmt.hm(a.minute)) da.")
                 ]
                 for (off, text) in steps {
                     let date = base.addingTimeInterval(Double(off) * 60)

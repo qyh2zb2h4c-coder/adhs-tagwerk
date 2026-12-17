@@ -25,6 +25,11 @@ targets:
         CFBundleDevelopmentRegion: de
         ITSAppUsesNonExemptEncryption: false
         NSCalendarsFullAccessUsageDescription: Tagwerk liest deine Termine und geteilte Kalender, um deinen Tag zu planen. Es schreibt nichts hinein.
+        NSLocationWhenInUseUsageDescription: Tagwerk berechnet die Fahrzeit ab deinem Standort, damit du rechtzeitig losfährst.
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - de.tagwerk.adhs.travel
         NSCalendarsUsageDescription: Tagwerk liest deine Termine und geteilte Kalender, um deinen Tag zu planen.
         UILaunchScreen:
           UIColorName: AccentColor

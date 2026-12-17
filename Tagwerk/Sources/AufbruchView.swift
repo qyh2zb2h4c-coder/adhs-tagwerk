@@ -35,6 +35,12 @@ struct AufbruchView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("Fertig") { dismiss() } }
             }
+            .task {
+                while !Task.isCancelled {
+                    await store.refreshTravel()
+                    try? await Task.sleep(nanoseconds: 120_000_000_000)
+                }
+            }
         }
     }
 
@@ -64,7 +70,8 @@ struct AufbruchView: View {
         VStack(spacing: 0) {
             row(away, "Controller weg", "jetzt aufhören")
             row(away, "Anziehen, Schuhe, Tasche, zum Auto", "\(prep) Min")
-            row(a.minute - a.travel, "Im Auto, losfahren", "\(a.travel) Min")
+            row(a.minute - a.travel, "Im Auto, losfahren", "\(a.drive) Min Fahrt\(a.live ? " live" : "")")
+            if a.early > 0 { row(a.minute - a.early, "Ankommen, \(a.early) Min Luft", "Puffer") }
             row(a.minute, a.title, "Anker")
         }
         .card()
@@ -90,7 +97,7 @@ struct AufbruchView: View {
             }
             .pickerStyle(.segmented)
             let naive = a.minute + lateOffset
-            let arrive = naive + prep + a.travel
+            let arrive = naive + prep + a.drive
             Text("Controller weg \(TimeFmt.hm(naive)) → Anziehen bis \(TimeFmt.hm(naive + prep)) → Auto \(TimeFmt.hm(naive + prep)) → an der Krippe \(TimeFmt.hm(arrive)).")
                 .font(.subheadline)
             Text("Das sind \(arrive - a.minute) Minuten zu spät, nicht \(lateOffset).")
