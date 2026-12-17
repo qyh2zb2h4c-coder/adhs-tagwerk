@@ -16,6 +16,7 @@ private struct Snapshot: Codable {
     var ratios: [Double]
     var companions: [String: Companion]
     var travelCache: [String: Int]?
+    var freizeit: Freizeit?
 }
 
 @Observable
@@ -39,6 +40,8 @@ final class Store {
     var companions: [String: Companion] = [:] { didSet { save() } }
     /// Live-Fahrzeit pro Anker und Tag (Schlüssel routineKey)
     var travelCache: [String: Int] = [:] { didSet { save() } }
+    /// Läuft gerade Freizeit? Dann deutlichere Erinnerungen.
+    var freizeit: Freizeit? = nil { didSet { save(); refreshNotifications() } }
 
     // Nur zur Laufzeit
     var tab: AppTab = .heute
@@ -78,6 +81,7 @@ final class Store {
                 logs = s.logs; overrides = s.overrides; settings = s.settings
                 prepSamples = s.prepSamples; ratios = s.ratios; companions = s.companions
                 travelCache = s.travelCache ?? [:]
+                freizeit = s.freizeit
                 return
             }
             // Nicht lesbar: Sicherung behalten statt Daten zu verlieren
@@ -91,7 +95,7 @@ final class Store {
         guard !loading else { return }
         let s = Snapshot(tasks: tasks, anchors: anchors, chores: chores, phase: phase, logs: logs,
                          overrides: overrides, settings: settings, prepSamples: prepSamples,
-                         ratios: ratios, companions: companions, travelCache: travelCache)
+                         ratios: ratios, companions: companions, travelCache: travelCache, freizeit: freizeit)
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         if let data = try? enc.encode(s) {
@@ -291,6 +295,24 @@ final class Store {
             }
         }
         BackgroundRefresh.schedule(at: best)
+    }
+
+    /// Freizeit von gestern oder seit über 6 Stunden gilt als beendet.
+    var activeFreizeit: Freizeit? {
+        guard let f = freizeit else { return nil }
+        if !Calendar.german.isDate(f.started, inSameDayAs: now) || now.timeIntervalSince(f.started) > 6 * 3600 { return nil }
+        return f
+    }
+
+    var words: LeaveWords { LeaveWords.of(activeFreizeit?.kind) }
+
+    func startFreizeit(_ k: FreeKind) {
+        freizeit = Freizeit(kind: k, started: Date())
+        Haptics.tap()
+    }
+
+    func endFreizeit() {
+        freizeit = nil
     }
 
     func routineKey(_ id: UUID, _ day: Date) -> String { "routine|\(id)|\(TimeFmt.dayKey(day))" }
@@ -525,15 +547,28 @@ final class Store {
         leaveIDs = []
         guard settings.leaveWarnings else { return }
         for day in [today, tomorrow] {
-            for a in fixedAnchors(on: day) where a.travel > 0 {
-                let away = a.minute - a.travel - prepMinutes
+            let nextFree = day == today && activeFreizeit != nil
+                ? fixedAnchors(on: day).first { $0.minute > nowMinute }?.id : nil
+            for a in fixedAnchors(on: day) where a.travel > 0 || a.id == nextFree {
+                // Ohne Weg: 5 Minuten vorher bereit sein
+                let away = a.travel > 0 ? a.minute - a.travel - prepMinutes : a.minute - 5
                 guard let base = Calendar.german.date(byAdding: .minute, value: away, to: day) else { continue }
-                let steps: [(Int, String)] = [
-                    (-15, "Noch 15 Minuten, dann Controller weg. Jetzt nichts Neues mehr anfangen."),
-                    (-5, "Noch 5 Minuten. Runde zu Ende spielen, nicht die nächste."),
-                    (0, "Jetzt: Controller weg, anziehen. \(a.title) um \(TimeFmt.hm(a.minute))" + (a.live ? ", Fahrt gerade \(a.drive) Min." : ".")),
-                    (prepMinutes, "Jetzt losfahren. Dann bist du \(a.early > 0 ? "\(a.early) Min vor" : "pünktlich um") \(TimeFmt.hm(a.minute)) da.")
+                // In der Freizeit gibt es mehr und deutlichere Hinweise
+                let free = a.id == nextFree
+                let w = LeaveWords.of(free ? activeFreizeit?.kind : nil)
+                var steps: [(Int, String)] = [
+                    (-15, "Noch 15 Minuten, dann \(w.stop.lowercasedFirst). \(w.noNew)"),
+                    (-5, "Noch 5 Minuten. \(w.lastBit)"),
+                    (0, "Jetzt: \(a.travel > 0 ? w.stopNow : w.stop + ".") \(a.title) um \(TimeFmt.hm(a.minute))" + (a.live ? ", Fahrt gerade \(a.drive) Min." : ".")),
                 ]
+                if a.travel > 0 {
+                    steps.append((prepMinutes, "Jetzt losfahren. Dann bist du \(a.early > 0 ? "\(a.early) Min vor" : "pünktlich um") \(TimeFmt.hm(a.minute)) da."))
+                }
+                if free {
+                    steps.insert((-30, "Freizeit läuft. In 30 Minuten heißt es \(w.stop.lowercasedFirst) für \(a.title)."), at: 0)
+                    steps.append((2, "Noch dran? \(w.stopNow) Jede Minute fehlt dir bei \(a.title)."))
+                    steps.append((4, "Jetzt wirklich: \(w.stopNow) Sonst wird es knapp."))
+                }
                 for (off, text) in steps {
                     let date = base.addingTimeInterval(Double(off) * 60)
                     let nid = "leave-\(TimeFmt.dayKey(day))-\(a.id)-\(off)"

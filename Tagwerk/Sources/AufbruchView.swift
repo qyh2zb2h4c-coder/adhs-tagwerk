@@ -56,7 +56,7 @@ struct AufbruchView: View {
         }
         VStack(alignment: .leading, spacing: 8) {
             Text("Deine echte Deadline ist nicht \(TimeFmt.hm(a.minute))").font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.75))
-            Text("Controller weg um \(TimeFmt.hm(away))").font(.system(size: 30, weight: .heavy)).foregroundStyle(.white)
+            Text("\(store.words.stop) um \(TimeFmt.hm(away))").font(.system(size: 30, weight: .heavy)).foregroundStyle(.white)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(left >= 0 ? "\(left)" : "+\(-left)").font(.system(size: 64, weight: .heavy, design: .rounded))
                     .foregroundStyle(left > 5 ? TW.orange : Color.red).monospacedDigit()
@@ -68,7 +68,7 @@ struct AufbruchView: View {
 
         SectionTitle(text: "Rückwärts gerechnet")
         VStack(spacing: 0) {
-            row(away, "Controller weg", "jetzt aufhören")
+            row(away, store.words.stop, "jetzt aufhören")
             row(away, "Anziehen, Schuhe, Tasche, zum Auto", "\(prep) Min")
             row(a.minute - a.travel, "Im Auto, losfahren", "\(a.drive) Min Fahrt\(a.live ? " live" : "")")
             if a.early > 0 { row(a.minute - a.early, "Ankommen, \(a.early) Min Luft", "Puffer") }
@@ -83,8 +83,8 @@ struct AufbruchView: View {
         SectionTitle(text: "Hinweise werden lauter")
         VStack(alignment: .leading, spacing: 8) {
             warn(away - 15, "Hinweis", "Jetzt nichts Neues mehr anfangen.")
-            warn(away - 5, "Hinweis", "Runde zu Ende spielen, nicht die nächste.")
-            warn(away, "Jetzt", "Controller weg, anziehen.")
+            warn(away - 5, "Hinweis", store.words.lastBit)
+            warn(away, "Jetzt", store.words.stopNow)
         }
         .card()
 
@@ -98,7 +98,7 @@ struct AufbruchView: View {
             .pickerStyle(.segmented)
             let naive = a.minute + lateOffset
             let arrive = naive + prep + a.drive
-            Text("Controller weg \(TimeFmt.hm(naive)) → Anziehen bis \(TimeFmt.hm(naive + prep)) → Auto \(TimeFmt.hm(naive + prep)) → an der Krippe \(TimeFmt.hm(arrive)).")
+            Text("\(store.words.stop) \(TimeFmt.hm(naive)) → Anziehen bis \(TimeFmt.hm(naive + prep)) → Auto \(TimeFmt.hm(naive + prep)) → bei \(a.title) \(TimeFmt.hm(arrive)).")
                 .font(.subheadline)
             Text("Das sind \(arrive - a.minute) Minuten zu spät, nicht \(lateOffset).")
                 .font(.headline).foregroundStyle(TW.orangeDark)
@@ -120,8 +120,9 @@ struct AufbruchView: View {
                     }
                 }
             } else {
-                BigButton(title: "Controller weg, ich mach mich fertig", systemImage: "gamecontroller") {
+                BigButton(title: store.words.button, systemImage: store.words.icon) {
                     prepStart = Date().timeIntervalSince1970
+                    store.endFreizeit()
                     savedNote = nil
                 }
             }
@@ -130,9 +131,10 @@ struct AufbruchView: View {
     }
 
     private func message(_ left: Int) -> String {
-        if left > 20 { return "Spiel ruhig. Tagwerk meldet sich 15 Minuten vorher." }
-        if left > 10 { return "Jetzt kein neues Rennen mehr starten." }
-        if left > 0 { return "Letzte Runde. Schuhe schon mal hinstellen." }
+        let w = store.words
+        if left > 20 { return w.calm }
+        if left > 10 { return w.noNew }
+        if left > 0 { return w.lastBit + " Schuhe schon mal hinstellen." }
         return "Jetzt aufstehen. Jede Minute hier ist eine Minute zu spät dort."
     }
 

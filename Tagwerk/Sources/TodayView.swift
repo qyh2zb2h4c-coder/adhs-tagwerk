@@ -13,6 +13,7 @@ struct TodayView: View {
                     if !log.morningDone { morningBanner }
                     if let reset = log.resetAt { resetBanner(reset) }
                     nextAnchorCard(plan)
+                    freizeitCard(plan)
                     BigButton(title: "Plan ist geplatzt", systemImage: "arrow.triangle.2.circlepath") {
                         store.showReset = true
                     }
@@ -93,7 +94,7 @@ struct TodayView: View {
                     Text(a.travel > 0 ? "Std bis\nAufbruch" : "Std noch").font(.subheadline.weight(.bold)).foregroundStyle(.white.opacity(0.8))
                 }
                 if a.travel > 0 {
-                    Pill(text: "Controller weg \(TimeFmt.hm(stop))", bg: TW.orange, fg: TW.ink)
+                    Pill(text: "\(store.words.stop) \(TimeFmt.hm(stop))", bg: TW.orange, fg: TW.ink)
                 }
                 HStack(spacing: 6) {
                     if a.travel > 0 {
@@ -121,6 +122,47 @@ struct TodayView: View {
                 Text("Freie Zeit bis \(store.settings.dayEndHour):00. Pause zählt auch.").foregroundStyle(.white.opacity(0.8))
             }
             .card(TW.ink2, padding: 18)
+        }
+    }
+
+    @ViewBuilder
+    private func freizeitCard(_ plan: DayPlanResult) -> some View {
+        if let f = store.activeFreizeit {
+            let a = plan.nextAnchor
+            let stop = a.map { $0.travel > 0 ? $0.minute - $0.travel - store.prepMinutes : $0.minute - 5 }
+            HStack(spacing: 12) {
+                Image(systemName: f.kind.icon).font(.title2).foregroundStyle(TW.orange)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Freizeit: \(f.kind.label)").font(.headline)
+                    if let a, let stop {
+                        Text("Bis \(TimeFmt.hm(stop)), dann \(store.words.stop.lowercasedFirst) für \(a.title). Tagwerk erinnert dich öfter.")
+                            .font(.subheadline).foregroundStyle(TW.muted)
+                    } else {
+                        Text("Kein fester Termin mehr heute. Genieß es.").font(.subheadline).foregroundStyle(TW.muted)
+                    }
+                }
+                Spacer()
+                Button("Beenden") { store.endFreizeit() }.font(.subheadline.weight(.bold))
+            }
+            .card(TW.orangeSoft)
+        } else {
+            Menu {
+                ForEach(FreeKind.allCases) { k in
+                    Button { store.startFreizeit(k) } label: { Label(k.label, systemImage: k.icon) }
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "sparkles").foregroundStyle(TW.orange)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Freizeit starten").font(.headline).foregroundStyle(TW.ink)
+                        Text("Zocken, Video, Handy? Dann erinnert dich Tagwerk deutlicher an den nächsten Termin.")
+                            .font(.caption).foregroundStyle(TW.muted).multilineTextAlignment(.leading)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(TW.muted)
+                }
+                .card()
+            }
         }
     }
 
@@ -216,7 +258,7 @@ struct TimelineRowView: View {
         case .leave(let a, let away):
             line(time: away, dot: TW.orange) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Aufbruch: Controller weg").font(.body.weight(.bold)).foregroundStyle(TW.orangeDark)
+                    Text("Aufbruch: \(store.words.stop)").font(.body.weight(.bold)).foregroundStyle(TW.orangeDark)
                     Text("Anziehen \(store.prepMinutes) Min, Fahrt \(a.drive) Min\(a.live ? " (live)" : "")\(a.early > 0 ? ", \(a.early) Min früher da" : "")").font(.caption).foregroundStyle(TW.muted)
                 }
                 Spacer()

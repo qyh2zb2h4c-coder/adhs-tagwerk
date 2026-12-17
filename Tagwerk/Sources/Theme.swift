@@ -159,3 +159,10 @@ struct PlanningTopBar: View {
         .background(TW.bg)
     }
 }
+
+extension String {
+    var lowercasedFirst: String {
+        guard let f = first else { return self }
+        return String(f).lowercased() + dropFirst()
+    }
+}

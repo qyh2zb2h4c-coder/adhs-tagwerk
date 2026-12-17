@@ -315,3 +315,67 @@ enum TimeFmt {
         return f.string(from: date)
     }
 }
+
+// MARK: - Freizeit
+
+enum FreeKind: String, Codable, CaseIterable, Identifiable {
+    case zocken, video, handy, pause
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .zocken: return "Zocken"
+        case .video: return "YouTube / Serie"
+        case .handy: return "Handy"
+        case .pause: return "Einfach Pause"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .zocken: return "gamecontroller.fill"
+        case .video: return "play.tv.fill"
+        case .handy: return "iphone"
+        case .pause: return "cup.and.saucer.fill"
+        }
+    }
+}
+
+struct Freizeit: Codable, Hashable {
+    var kind: FreeKind
+    var started: Date
+}
+
+/// Texte für den Aufbruch, je nachdem was gerade läuft.
+struct LeaveWords {
+    var stop: String        // „Controller weg“
+    var stopNow: String     // „Controller weg, anziehen.“
+    var noNew: String       // „Kein neues Spiel mehr starten.“
+    var lastBit: String     // „Runde zu Ende spielen, nicht die nächste.“
+    var calm: String        // „Spiel ruhig …“
+    var button: String
+    var icon: String
+
+    static func of(_ k: FreeKind?) -> LeaveWords {
+        switch k {
+        case .zocken?:
+            return LeaveWords(stop: "Controller weg", stopNow: "Controller weg, anziehen.", noNew: "Kein neues Spiel mehr starten.",
+                              lastBit: "Runde zu Ende spielen, nicht die nächste.", calm: "Spiel ruhig. Tagwerk meldet sich rechtzeitig.",
+                              button: "Controller weg, ich mach mich fertig", icon: "gamecontroller")
+        case .video?:
+            return LeaveWords(stop: "Video aus", stopNow: "Video aus, anziehen.", noNew: "Keine neue Folge mehr anfangen.",
+                              lastBit: "Video jetzt pausieren, nicht das nächste.", calm: "Schau ruhig. Tagwerk meldet sich rechtzeitig.",
+                              button: "Video aus, ich mach mich fertig", icon: "play.slash")
+        case .handy?:
+            return LeaveWords(stop: "Handy weg", stopNow: "Handy weg, anziehen.", noNew: "Nicht mehr weiterscrollen.",
+                              lastBit: "Noch kurz, dann Handy in die Tasche.", calm: "Entspann dich. Tagwerk meldet sich rechtzeitig.",
+                              button: "Handy weg, ich mach mich fertig", icon: "iphone.slash")
+        case .pause?:
+            return LeaveWords(stop: "Aufstehen", stopNow: "Aufstehen, anziehen.", noNew: "Nichts Neues mehr anfangen.",
+                              lastBit: "Langsam aufstehen.", calm: "Genieß die Pause. Tagwerk meldet sich rechtzeitig.",
+                              button: "Ich mach mich fertig", icon: "figure.walk")
+        case nil:
+            return LeaveWords(stop: "Fertig machen", stopNow: "Jetzt fertig machen, anziehen.", noNew: "Nichts Neues mehr anfangen.",
+                              lastBit: "Angefangenes kurz abschließen.", calm: "Alles im Plan. Tagwerk meldet sich rechtzeitig.",
+                              button: "Ich mach mich jetzt fertig", icon: "figure.walk")
+        }
+    }
+}
