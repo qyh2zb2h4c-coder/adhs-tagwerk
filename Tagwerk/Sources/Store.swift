@@ -72,6 +72,7 @@ final class Store {
         load()
         seedWork()
         loading = false
+        save()
         rollOver()
     }
 
