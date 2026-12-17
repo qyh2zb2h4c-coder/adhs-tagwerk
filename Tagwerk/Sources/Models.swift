@@ -1,290 +1,278 @@
 import Foundation
-import SwiftUI
-
-// MARK: - Priorität
-
-enum Priority: Int, Codable, CaseIterable, Identifiable, Hashable {
-    case must = 0, should = 1, could = 2
-
-    var id: Int { rawValue }
-
-    var title: String {
-        switch self {
-        case .must: return "Muss heute"
-        case .should: return "Sollte"
-        case .could: return "Kann"
-        }
-    }
-
-    var short: String {
-        switch self {
-        case .must: return "Muss"
-        case .should: return "Sollte"
-        case .could: return "Kann"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .must: return Theme.coral
-        case .should: return Theme.amber
-        case .could: return Theme.sky
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .must: return "flame.fill"
-        case .should: return "star.fill"
-        case .could: return "leaf.fill"
-        }
-    }
-
-    var xp: Int {
-        switch self {
-        case .must: return 20
-        case .should: return 15
-        case .could: return 10
-        }
-    }
-}
-
-// MARK: - Energie
-
-enum Energy: Int, Codable, CaseIterable, Identifiable, Hashable {
-    case low = 1, medium = 2, high = 3
-
-    var id: Int { rawValue }
-
-    var title: String {
-        switch self {
-        case .low: return "Wenig"
-        case .medium: return "Mittel"
-        case .high: return "Viel"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .low: return "battery.25"
-        case .medium: return "battery.50"
-        case .high: return "battery.100"
-        }
-    }
-}
 
 // MARK: - Aufgaben
 
-struct MicroStep: Codable, Identifiable, Hashable {
+enum TaskKind: String, Codable, CaseIterable, Identifiable {
+    case aufgabe, termin, besorgung, gedanke
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .aufgabe: return "Aufgabe"
+        case .termin: return "Termin"
+        case .besorgung: return "Besorgung"
+        case .gedanke: return "Gedanke"
+        }
+    }
+    var next: TaskKind {
+        let all = TaskKind.allCases
+        let i = all.firstIndex(of: self) ?? 0
+        return all[(i + 1) % all.count]
+    }
+}
+
+struct Step: Codable, Identifiable, Hashable {
     var id = UUID()
     var title: String
-    var done: Bool = false
+    var tip: String = ""
+    /// Wartezeit in Sekunden NACH diesem Schritt (z. B. Einwirkzeit). 0 = keine.
+    var wait: Int = 0
+}
+
+enum Companion: String, Codable, CaseIterable, Identifiable {
+    case twitch, youtube, podcast, musik, ruhe
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .twitch: return "Twitch-Stream"
+        case .youtube: return "YouTube"
+        case .podcast: return "Podcast"
+        case .musik: return "Musik"
+        case .ruhe: return "Ruhe"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .twitch: return "tv"
+        case .youtube: return "play.rectangle.fill"
+        case .podcast: return "headphones"
+        case .musik: return "music.note"
+        case .ruhe: return "moon.zzz"
+        }
+    }
 }
 
 struct TaskItem: Codable, Identifiable, Hashable {
     var id = UUID()
     var title: String
-    var notes: String = ""
-    var emoji: String = ""
-    var priority: Priority = .should
-    var energy: Energy = .medium
-    var estimateMinutes: Int = 15
-    var isToday: Bool = true
-    var due: Date? = nil
-    var remindAt: Date? = nil
-    var nag: Bool = true
-    var steps: [MicroStep] = []
-    var ifThen: String = ""
-    var createdAt: Date = Date()
-    var completedAt: Date? = nil
-    var actualMinutes: Int = 0
+    var kind: TaskKind = .aufgabe
+    /// Geschätzte Minuten
+    var minutes: Int = 15
+    /// Geplanter Tag (Tagesbeginn). nil = noch kein Tag.
+    var day: Date? = nil
+    /// Feste Uhrzeit als Minute des Tages (Termin, terminierte Besorgung).
+    var time: Int? = nil
+    /// Vom Planer vorgeschlagene Startzeit (Minute des Tages).
+    var slot: Int? = nil
+    /// Offene Zeitangabe wie „Heute Abend“
+    var whenLabel: String? = nil
+    var questions: [String] = []
+    var source: String? = nil
+    var isPick = false
+    var parked = false
+    var doneAt: Date? = nil
+    var startedAt: Date? = nil
+    var actualMinutes: Int? = nil
+    var steps: [Step] = []
+    var stepsDone = 0
+    /// Ende einer Wartezeit (Einwirkzeit) vor dem nächsten Schritt
+    var waitUntil: Date? = nil
+    var choreID: UUID? = nil
+    var isDesk = false
+    var companion: Companion? = nil
+    var created = Date()
 
-    var isDone: Bool { completedAt != nil }
-
-    var nextStep: MicroStep? { steps.first(where: { !$0.done }) }
-
-    var stepProgress: Double {
-        guard !steps.isEmpty else { return isDone ? 1 : 0 }
-        return Double(steps.filter(\.done).count) / Double(steps.count)
-    }
-
-    var displayEmoji: String { emoji.isEmpty ? "✨" : emoji }
+    var isDone: Bool { doneAt != nil }
 }
 
-// MARK: - Routinen
+// MARK: - Anker
 
-struct RoutineStep: Codable, Identifiable, Hashable {
+struct AnchorTemplate: Codable, Identifiable, Hashable {
     var id = UUID()
     var title: String
-    var emoji: String = "•"
-    var minutes: Int = 2
+    /// Minute des Tages
+    var minute: Int
+    /// Wochentage nach Calendar (1 = Sonntag … 7 = Samstag)
+    var weekdays: [Int]
+    /// Weg in Minuten (0 = zu Hause)
+    var travel: Int = 0
+    /// Wie lange das Anker-Ereignis selbst dauert
+    var duration: Int = 15
+    /// Gilt nur während der Übergangsphase
+    var onlyInPhase = false
 }
 
-struct Routine: Codable, Identifiable, Hashable {
+enum AnchorSource { case routine, calendar, termin }
+
+struct DayAnchor: Identifiable, Hashable {
+    var id: String
+    var title: String
+    var minute: Int
+    var travel: Int
+    var duration: Int
+    var source: AnchorSource
+    var calendarName: String? = nil
+}
+
+// MARK: - Haushalt
+
+struct Chore: Codable, Identifiable, Hashable {
     var id = UUID()
-    var name: String
-    var emoji: String = "☀️"
-    var hour: Int = 7
-    var minute: Int = 30
-    /// Calendar-Wochentage: 1 = Sonntag … 7 = Samstag
-    var weekdays: Set<Int> = [1, 2, 3, 4, 5, 6, 7]
-    var steps: [RoutineStep] = []
-    var reminderOn: Bool = true
-    var colorIndex: Int = 0
-    var completions: [String] = []
+    var title: String
+    /// Alle x Tage. Bei gesetztem Wochentag wird wöchentlich gezählt.
+    var everyDays: Int = 7
+    /// Fester Wochentag (1 = So … 7 = Sa) oder nil
+    var weekday: Int? = nil
+    var minutes: Int = 20
+    var steps: [Step] = []
+    var lastDone: Date? = nil
 
-    var totalMinutes: Int { steps.reduce(0) { $0 + $1.minutes } }
+    var ruleText: String {
+        if let weekday {
+            let name = Calendar.german.weekdaySymbols[weekday - 1]
+            return everyDays >= 14 ? "alle \(everyDays / 7) Wochen, \(name)" : "jeden \(name)"
+        }
+        switch everyDays {
+        case 1: return "täglich"
+        case 7: return "wöchentlich"
+        case 14: return "alle 14 Tage"
+        default: return "alle \(everyDays) Tage"
+        }
+    }
 
-    var timeString: String { String(format: "%02d:%02d", hour, minute) }
+    func dueDate(cal: Calendar = .german) -> Date {
+        let today = cal.startOfDay(for: Date())
+        guard let last = lastDone.map({ cal.startOfDay(for: $0) }) else {
+            if let weekday { return Chore.next(weekday: weekday, onOrAfter: today, cal: cal) }
+            return today
+        }
+        let base = cal.date(byAdding: .day, value: everyDays, to: last) ?? today
+        if let weekday {
+            let earliest = cal.date(byAdding: .day, value: max(everyDays - 6, 1), to: last) ?? today
+            return Chore.next(weekday: weekday, onOrAfter: earliest, cal: cal)
+        }
+        return base
+    }
 
-    var color: Color { Theme.routineColors[colorIndex % Theme.routineColors.count] }
-
-    func isDone(on key: String) -> Bool { completions.contains(key) }
-
-    func isScheduled(on date: Date) -> Bool {
-        weekdays.contains(Calendar.current.component(.weekday, from: date))
+    static func next(weekday: Int, onOrAfter date: Date, cal: Calendar) -> Date {
+        var d = cal.startOfDay(for: date)
+        for _ in 0..<8 {
+            if cal.component(.weekday, from: d) == weekday { return d }
+            d = cal.date(byAdding: .day, value: 1, to: d) ?? d
+        }
+        return d
     }
 }
 
-// MARK: - Check-in
+// MARK: - Übergangsphase
 
-struct CheckIn: Codable, Hashable {
-    var energy: Int? = nil   // 1…5
-    var mood: Int? = nil     // 1…5
-    var sleepHours: Int? = nil
-    var meds: Bool = false
-    var water: Int = 0       // Gläser
-    var ate: Bool = false
-    var moved: Bool = false
+struct MiniRoutine: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var name: String
+    var steps: [String]
+}
+
+struct Phase: Codable, Hashable {
+    var title: String
+    var start: Date
+    var end: Date
+    var miniRoutines: [MiniRoutine]
+    var weeklyGoal: Int = 10
+
+    func dayNumber(_ date: Date = Date()) -> Int {
+        let cal = Calendar.german
+        return (cal.dateComponents([.day], from: cal.startOfDay(for: start), to: cal.startOfDay(for: date)).day ?? 0) + 1
+    }
+    var totalDays: Int {
+        let cal = Calendar.german
+        return (cal.dateComponents([.day], from: cal.startOfDay(for: start), to: cal.startOfDay(for: end)).day ?? 0) + 1
+    }
+    var isActive: Bool {
+        let now = Date()
+        return now >= Calendar.german.startOfDay(for: start) && now < Calendar.german.date(byAdding: .day, value: 1, to: Calendar.german.startOfDay(for: end))!
+    }
+}
+
+// MARK: - Tagesprotokoll
+
+struct DayLog: Codable, Hashable {
+    var morningDone = false
+    var eveningDone = false
+    var resetAt: Date? = nil
+    var energy: Int? = nil
+    var startrampe: String = ""
+}
+
+/// Korrektur an einem Kalendereintrag, nur in Tagwerk gespeichert.
+struct EventOverride: Codable, Hashable {
+    var minute: Int? = nil
+    var mine: Bool? = nil
 }
 
 // MARK: - Einstellungen
 
-struct AppSettings: Codable, Hashable {
+struct Settings: Codable, Hashable {
     var name: String = ""
-    var onboarded: Bool = false
-    var nagIntervalMinutes: Int = 10
-    var nagCount: Int = 3
-    var hapticsOn: Bool = true
-    var focusDefaultMinutes: Int = 25
-    var breakMinutes: Int = 5
-    var medsReminderOn: Bool = false
-    var medsHour: Int = 8
-    var medsMinute: Int = 0
-    var waterGoal: Int = 6
-    var dailyPlanReminderOn: Bool = true
-    var dailyPlanHour: Int = 8
-    var dailyPlanMinute: Int = 30
-    var eveningReviewOn: Bool = true
-    var eveningHour: Int = 20
-    var eveningMinute: Int = 30
+    var aiEnabled = true
+    var morningHour = 7
+    var eveningHour = 19
+    var dayStartHour = 7
+    var dayEndHour = 21
+    var stallMinutes = 10
+    var excludedCalendars: [String] = []
+    var twitchChannel: String = ""
+    var morningReminder = true
+    var eveningReminder = true
+    var leaveWarnings = true
 }
 
-// MARK: - Statistik
+// MARK: - Zeit-Helfer
 
-struct Stats: Codable, Hashable {
-    var xp: Int = 0
-    var completedPerDay: [String: Int] = [:]
-    var focusMinutesPerDay: [String: Int] = [:]
-    var routinesDone: Int = 0
-    var focusSessions: Int = 0
-    var tasksDone: Int = 0
-}
-
-// MARK: - Gesamter Speicherstand
-
-struct AppData: Codable {
-    var tasks: [TaskItem] = []
-    var routines: [Routine] = []
-    var checkIns: [String: CheckIn] = [:]
-    var settings = AppSettings()
-    var stats = Stats()
-}
-
-// MARK: - Datums-Helfer
-
-enum Day {
-    private static let formatter: DateFormatter = {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
-        return f
+extension Calendar {
+    static let german: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.locale = Locale(identifier: "de_DE")
+        c.firstWeekday = 2
+        return c
     }()
-
-    static func key(_ date: Date = Date()) -> String { formatter.string(from: date) }
-
-    static func date(from key: String) -> Date? { formatter.date(from: key) }
-
-    static func daysAgo(_ n: Int, from date: Date = Date()) -> Date {
-        Calendar.current.date(byAdding: .day, value: -n, to: date) ?? date
-    }
 }
 
-// MARK: - Vorlagen
-
-enum Templates {
-    static var morning: Routine {
-        Routine(name: "Morgenroutine", emoji: "🌅", hour: 7, minute: 0, steps: [
-            RoutineStep(title: "Glas Wasser trinken", emoji: "💧", minutes: 1),
-            RoutineStep(title: "Medikament nehmen (falls verordnet)", emoji: "💊", minutes: 1),
-            RoutineStep(title: "Zähne putzen", emoji: "🪥", minutes: 3),
-            RoutineStep(title: "Anziehen", emoji: "👕", minutes: 5),
-            RoutineStep(title: "Frühstück mit Eiweiß", emoji: "🥚", minutes: 10),
-            RoutineStep(title: "Tagesplan: 3 wichtigste Dinge wählen", emoji: "📝", minutes: 3)
-        ], colorIndex: 0)
+enum TimeFmt {
+    static func hm(_ minute: Int) -> String {
+        let m = ((minute % 1440) + 1440) % 1440
+        return "\(m / 60):" + String(format: "%02d", m % 60)
     }
-
-    static var evening: Routine {
-        Routine(name: "Abendroutine", emoji: "🌙", hour: 21, minute: 30, steps: [
-            RoutineStep(title: "Tasche & Schlüssel für morgen bereitlegen", emoji: "🎒", minutes: 3),
-            RoutineStep(title: "Kleidung für morgen rauslegen", emoji: "👖", minutes: 2),
-            RoutineStep(title: "Handy weg, Bildschirm aus", emoji: "📵", minutes: 1),
-            RoutineStep(title: "Zähne putzen", emoji: "🪥", minutes: 3),
-            RoutineStep(title: "3 Dinge notieren, die heute gut liefen", emoji: "🌟", minutes: 3)
-        ], colorIndex: 1)
+    static func minuteOfDay(_ date: Date) -> Int {
+        let c = Calendar.german.dateComponents([.hour, .minute], from: date)
+        return (c.hour ?? 0) * 60 + (c.minute ?? 0)
     }
-
-    static var leaveHouse: Routine {
-        Routine(name: "Aus dem Haus gehen", emoji: "🚪", hour: 8, minute: 0, weekdays: [2, 3, 4, 5, 6], steps: [
-            RoutineStep(title: "Handy, Schlüssel, Geldbeutel", emoji: "🔑", minutes: 1),
-            RoutineStep(title: "Herd & Fenster checken", emoji: "🔥", minutes: 1),
-            RoutineStep(title: "Wasserflasche & Snack", emoji: "🍎", minutes: 1),
-            RoutineStep(title: "Jacke & Schuhe", emoji: "🧥", minutes: 2)
-        ], reminderOn: false, colorIndex: 2)
+    static func duration(_ minutes: Int) -> String {
+        if minutes < 60 { return "\(minutes) Min" }
+        let h = minutes / 60, m = minutes % 60
+        return m == 0 ? "\(h) Std" : "\(h):\(String(format: "%02d", m)) Std"
     }
-
-    static var all: [Routine] { [morning, evening, leaveHouse] }
-
-    static let breakIdeas: [(String, String)] = [
-        ("🚶", "Geh einmal durch die Wohnung oder ums Haus."),
-        ("🤸", "10 Hampelmänner – Bewegung hilft dem Dopamin-System."),
-        ("💧", "Trink ein großes Glas Wasser."),
-        ("🌬️", "Atme 4 Sekunden ein, halte 4, atme 6 aus. 5 Mal."),
-        ("🪟", "Schau 1 Minute aus dem Fenster in die Ferne."),
-        ("🧘", "Streck dich: Arme hoch, Schultern kreisen."),
-        ("🍎", "Iss einen kleinen Snack mit Eiweiß."),
-        ("🎵", "Hör ein Lied, das dir gute Laune macht – nur eins!")
-    ]
-
-    static let encouragements: [String] = [
-        "Stark gemacht! 💪",
-        "Boom! Erledigt. 🎉",
-        "Dein Gehirn sagt danke. 🧠✨",
-        "Ein Schritt nach dem anderen – genau so! 👣",
-        "Das zählt. Jeder Haken zählt. ✅",
-        "Du bist drangeblieben. Respekt! 🌟",
-        "Weiter so – du hast Schwung! 🚀",
-        "Kleiner Sieg, große Wirkung. 🏆",
-        "Erledigt ist besser als perfekt. 💚",
-        "Yes! Das war wieder eins weniger. 🙌"
-    ]
-
-    static let gentleNudges: [String] = [
-        "Nicht geschafft ist okay. Morgen ist ein neuer Versuch. 💙",
-        "Du bist nicht faul – dein Gehirn braucht nur andere Startknöpfe.",
-        "Fang mit dem kleinsten Schritt an. Wirklich klein.",
-        "Pausen sind Teil des Plans, kein Versagen.",
-        "Fortschritt > Perfektion."
-    ]
+    static func clock(_ minutes: Int) -> String {
+        "\(minutes / 60):" + String(format: "%02d", minutes % 60)
+    }
+    static func dayKey(_ date: Date) -> String {
+        let c = Calendar.german.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+    static func longDate(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.dateFormat = "EE, d. MMMM"
+        return f.string(from: date)
+    }
+    static func weekdayShort(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.dateFormat = "EE"
+        return f.string(from: date).replacingOccurrences(of: ".", with: "")
+    }
+    static func weekdayLong(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.dateFormat = "EEEE"
+        return f.string(from: date)
+    }
 }

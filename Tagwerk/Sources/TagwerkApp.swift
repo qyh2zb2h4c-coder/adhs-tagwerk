@@ -1,86 +1,92 @@
 import SwiftUI
 
+enum PlanningKind: String, Identifiable {
+    case morning, evening
+    var id: String { rawValue }
+}
+
 @main
 struct TagwerkApp: App {
-    @State private var store: Store
-    @Environment(\.scenePhase) private var scenePhase
-
-    init() {
-        _store = State(initialValue: Store.shared)
-        NotificationManager.shared.configure()
-    }
+    @State private var store = Store.shared
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(store)
-                .tint(Theme.violet)
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .background {
-                store.save()
-            }
-            if phase == .active {
-                store.focus.tick(store: store)
-            }
+                .tint(TW.orange)
+                .preferredColorScheme(.light)
         }
     }
 }
 
 struct RootView: View {
     @Environment(Store.self) private var store
-    @State private var tab: AppTab = .today
-    @State private var routineToRun: Routine? = nil
-
-    private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var askedThisOpen = false
+    @State private var showStall = false
+    private let ticker = Timer.publish(every: 20, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        Group {
-            if store.data.settings.onboarded {
-                mainTabs
-            } else {
-                OnboardingView()
+        @Bindable var store = store
+        TabView(selection: $store.tab) {
+            TodayView()
+                .tabItem { Label("Heute", systemImage: "house.fill") }
+                .tag(AppTab.heute)
+            PlanView()
+                .tabItem { Label("Plan", systemImage: "calendar") }
+                .tag(AppTab.plan)
+            KopfView()
+                .tabItem { Label("Kopf", systemImage: "plus.bubble.fill") }
+                .tag(AppTab.kopf)
+            MachenView()
+                .tabItem { Label("Machen", systemImage: "checkmark.circle.fill") }
+                .tag(AppTab.machen)
+            IchView()
+                .tabItem { Label("Ich", systemImage: "person.fill") }
+                .tag(AppTab.ich)
+        }
+        .fullScreenCover(item: $store.planning) { kind in
+            switch kind {
+            case .morning: MorningPlanningView()
+            case .evening: EveningPlanningView()
             }
         }
-        .overlay(alignment: .top) { CelebrationToast() }
-        .overlay { ConfettiView(trigger: store.confettiTrigger).allowsHitTesting(false) }
+        .sheet(isPresented: $store.showReset) { ResetView() }
+        .sheet(isPresented: $store.showAufbruch) { AufbruchView() }
+        .sheet(isPresented: $store.showPhase) { PhaseView() }
+        .sheet(isPresented: $showStall) { StallSheet().presentationDetents([.medium]) }
+        .onAppear {
+            Task { _ = await Notify.requestPermission() }
+            activate()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active: activate()
+            case .background: askedThisOpen = false
+            default: break
+            }
+        }
         .onReceive(ticker) { _ in
-            if store.focus.isActive { store.focus.tick(store: store) }
-        }
-        .onChange(of: store.pendingTab) { _, newValue in
-            if let newValue {
-                tab = newValue
-                store.pendingTab = nil
-            }
-        }
-        .onChange(of: store.pendingRoutineID) { _, newValue in
-            if let id = newValue {
-                routineToRun = store.data.routines.first(where: { $0.id == id })
-                store.pendingRoutineID = nil
-            }
-        }
-        .fullScreenCover(item: $routineToRun) { routine in
-            RoutineRunView(routine: routine)
+            store.now = Date()
+            if store.isStalled && !showStall && store.planning == nil { showStall = true }
         }
     }
 
-    private var mainTabs: some View {
-        TabView(selection: $tab) {
-            TodayView(tab: $tab)
-                .tabItem { Label("Heute", systemImage: "sun.max.fill") }
-                .tag(AppTab.today)
-            TasksView()
-                .tabItem { Label("Aufgaben", systemImage: "checklist") }
-                .tag(AppTab.tasks)
-            RoutinesView()
-                .tabItem { Label("Routinen", systemImage: "arrow.triangle.2.circlepath") }
-                .tag(AppTab.routines)
-            FocusView()
-                .tabItem { Label("Fokus", systemImage: "timer") }
-                .tag(AppTab.focus)
-            ProgressScreen()
-                .tabItem { Label("Ich", systemImage: "person.crop.circle.fill") }
-                .tag(AppTab.progress)
+    /// Pflicht-Planung: erscheint bei jedem Öffnen wieder, bis sie erledigt ist.
+    private func activate() {
+        store.now = Date()
+        store.rollOver()
+        store.calendarVersion += 1
+        store.refreshNotifications()
+        if store.isStalled { showStall = true }
+        guard !askedThisOpen, store.planning == nil else { return }
+        askedThisOpen = true
+        let hour = Calendar.german.component(.hour, from: store.now)
+        let log = store.log(store.today)
+        if hour >= store.settings.eveningHour && !log.eveningDone {
+            store.planning = .evening
+        } else if hour >= 4 && !log.morningDone {
+            store.planning = .morning
         }
     }
 }
