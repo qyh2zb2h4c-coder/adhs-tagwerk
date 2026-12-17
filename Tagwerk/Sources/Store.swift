@@ -76,6 +76,9 @@ final class Store {
                 prepSamples = s.prepSamples; ratios = s.ratios; companions = s.companions
                 return
             }
+            // Nicht lesbar: Sicherung behalten statt Daten zu verlieren
+            let backup = url.deletingLastPathComponent().appendingPathComponent("tagwerk2-\(Int(Date().timeIntervalSince1970)).bak")
+            try? data.write(to: backup)
         }
         seed()
     }
