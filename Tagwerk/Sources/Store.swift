@@ -17,6 +17,8 @@ private struct Snapshot: Codable {
     var companions: [String: Companion]
     var travelCache: [String: Int]?
     var freizeit: Freizeit?
+    var quotas: [WorkQuota]?
+    var bookings: [QuotaBooking]?
 }
 
 @Observable
@@ -40,6 +42,8 @@ final class Store {
     var companions: [String: Companion] = [:] { didSet { save() } }
     /// Live-Fahrzeit pro Anker und Tag (Schlüssel routineKey)
     var travelCache: [String: Int] = [:] { didSet { save() } }
+    var quotas: [WorkQuota] = [] { didSet { save() } }
+    var bookings: [QuotaBooking] = [] { didSet { save() } }
     /// Läuft gerade Freizeit? Dann deutlichere Erinnerungen.
     var freizeit: Freizeit? = nil { didSet { save(); if !loading { refreshNotifications() } } }
 
@@ -66,6 +70,7 @@ final class Store {
 
     init() {
         load()
+        seedWork()
         loading = false
         rollOver()
     }
@@ -82,6 +87,8 @@ final class Store {
                 prepSamples = s.prepSamples; ratios = s.ratios; companions = s.companions
                 travelCache = s.travelCache ?? [:]
                 freizeit = s.freizeit
+                quotas = s.quotas ?? []
+                bookings = s.bookings ?? []
                 return
             }
             // Nicht lesbar: Sicherung behalten statt Daten zu verlieren
@@ -95,7 +102,7 @@ final class Store {
         guard !loading else { return }
         let s = Snapshot(tasks: tasks, anchors: anchors, chores: chores, phase: phase, logs: logs,
                          overrides: overrides, settings: settings, prepSamples: prepSamples,
-                         ratios: ratios, companions: companions, travelCache: travelCache, freizeit: freizeit)
+                         ratios: ratios, companions: companions, travelCache: travelCache, freizeit: freizeit, quotas: quotas, bookings: bookings)
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         if let data = try? enc.encode(s) {
@@ -141,6 +148,67 @@ final class Store {
             MiniRoutine(name: "Haushalt-Mini", steps: ["Spülmaschine", "Eine Fläche frei"]),
             MiniRoutine(name: "Abend-Mini", steps: ["Tasche an die Tür", "Handy laden"])
         ], weeklyGoal: 10)
+    }
+
+    /// Arbeitszeiten ab nächster Woche bis Ende März (einmalig angelegt, Startzeiten anpassbar).
+    private func seedWork() {
+        guard settings.workSeeded != true else { return }
+        settings.workSeeded = true
+        let cal = Calendar.german
+        var c = DateComponents(); c.year = 2026; c.month = 12; c.day = 21
+        let from = cal.date(from: c) ?? Date()
+        var e = DateComponents(); e.year = 2027; e.month = 3; e.day = 31
+        let until = cal.date(from: e)
+        guard until.map({ $0 > Date() }) ?? true else { return }
+        anchors.append(AnchorTemplate(title: "Arbeit", minute: 8 * 60, weekdays: [2, 3], travel: 20, duration: 8 * 60,
+                                      validFrom: from, validUntil: until, isWork: true))
+        anchors.append(AnchorTemplate(title: "Arbeit", minute: 8 * 60, weekdays: [5, 6], travel: 20, duration: 4 * 60,
+                                      validFrom: from, validUntil: until, isWork: true))
+        if quotas.isEmpty {
+            quotas.append(WorkQuota(title: "Nebenjob", weeklyMinutes: 6 * 60, validUntil: until))
+        }
+    }
+
+    var isOff: Bool { isOff(on: today) }
+    func isOff(on day: Date) -> Bool {
+        guard let u = settings.offUntil else { return false }
+        return day <= Calendar.german.startOfDay(for: u)
+    }
+
+    func applies(_ a: AnchorTemplate, _ day: Date) -> Bool {
+        let cal = Calendar.german
+        guard a.weekdays.contains(cal.component(.weekday, from: day)) else { return false }
+        if a.onlyInPhase && !phaseCovers(day) { return false }
+        if let f = a.validFrom, day < cal.startOfDay(for: f) { return false }
+        if let u = a.validUntil, day > cal.startOfDay(for: u) { return false }
+        if a.isWork == true && isOff(on: day) { return false }
+        return true
+    }
+
+    // MARK: Nebenjob
+
+    func weekStart(_ day: Date) -> Date {
+        Calendar.german.dateInterval(of: .weekOfYear, for: day)?.start ?? day
+    }
+
+    func bookedMinutes(_ q: WorkQuota, week day: Date) -> Int {
+        let s = weekStart(day)
+        let e = Calendar.german.date(byAdding: .day, value: 7, to: s) ?? s
+        return bookings.filter { $0.quotaID == q.id && $0.day >= s && $0.day < e }.reduce(0) { $0 + $1.minutes }
+    }
+
+    func booking(_ q: WorkQuota, on day: Date) -> QuotaBooking? {
+        bookings.first { $0.quotaID == q.id && $0.day == day }
+    }
+
+    func setBooking(_ q: WorkQuota, day: Date, minute: Int, minutes: Int) {
+        bookings.removeAll { $0.quotaID == q.id && $0.day == day }
+        if minutes > 0 { bookings.append(QuotaBooking(quotaID: q.id, day: day, minute: minute, minutes: minutes)) }
+        refreshNotifications()
+    }
+
+    func activeQuotas(on day: Date) -> [WorkQuota] {
+        quotas.filter { q in q.validUntil.map { day <= Calendar.german.startOfDay(for: $0) } ?? true }
     }
 
     // MARK: Tage
@@ -210,7 +278,7 @@ final class Store {
     func anchors(on day: Date, includeHidden: Bool = false) -> [DayAnchor] {
         let wd = Calendar.german.component(.weekday, from: day)
         var out: [DayAnchor] = []
-        for a in anchors where a.weekdays.contains(wd) && (!a.onlyInPhase || phaseCovers(day)) {
+        for a in anchors where applies(a, day) {
             let key = routineKey(a.id, day)
             let o = overrides[key]
             let liveDrive = a.address == nil ? nil : travelCache[key]
@@ -224,6 +292,22 @@ final class Store {
             d.key = key
             d.important = o?.important ?? false
             d.optional = o?.optional ?? false
+            d.hidden = o?.mine == false
+            out.append(d)
+        }
+        for b in bookings where b.day == day && !isOff(on: day) {
+            guard let q = quotas.first(where: { $0.id == b.quotaID }) else { continue }
+            let key = "job|\(b.id)"
+            let o = overrides[key]
+            let liveDrive = q.address == nil ? nil : travelCache[key]
+            let drive = liveDrive ?? q.travel
+            var d = DayAnchor(id: b.id.uuidString, title: q.title, minute: o?.minute ?? b.minute, travel: drive + (drive > 0 ? 5 : 0),
+                              duration: b.minutes, source: .routine)
+            d.drive = drive
+            d.early = drive > 0 ? 5 : 0
+            d.live = liveDrive != nil
+            d.key = key
+            d.important = o?.important ?? false
             d.hidden = o?.mine == false
             out.append(d)
         }
@@ -263,7 +347,7 @@ final class Store {
         var changed = false
         for day in [today, tomorrow] {
             let wd = Calendar.german.component(.weekday, from: day)
-            for a in anchors where a.weekdays.contains(wd) && (!a.onlyInPhase || phaseCovers(day)) {
+            for a in anchors where applies(a, day) {
                 guard let addr = a.address, !addr.isEmpty else { continue }
                 let key = routineKey(a.id, day)
                 let minute = overrides[key]?.minute ?? a.minute

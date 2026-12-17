@@ -60,6 +60,7 @@ struct MorningPlanningView: View {
                 Text("Heute keine Kalendereinträge.").foregroundStyle(TW.muted).card()
             }
             AnchorReviewList(day: store.today)
+            QuotaDayCard(day: store.today)
             ForEach(noTime) { item in
                 CalItemRow(item: item, mine: store.isMine(item), corrected: store.isCorrected(item),
                            onTime: { editing = item },

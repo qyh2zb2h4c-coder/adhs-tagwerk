@@ -24,6 +24,7 @@ struct PlanView: View {
                     }
                     weekChips
                     dayCard
+                    QuotaDayCard(day: day)
                     choresSection
                     errandsSection
                     listSection("Ohne Tag", store.inbox)

@@ -45,7 +45,7 @@ struct AnchorReviewRow: View {
                         .strikethrough(status == .info && anchor.source == .routine)
                         .multilineTextAlignment(.leading)
                 }
-                Text(sourceText).font(.caption).foregroundStyle(TW.muted)
+                Text((anchor.duration >= 60 ? "bis \(TimeFmt.hm(anchor.minute + anchor.duration)) · " : "") + sourceText).font(.caption).foregroundStyle(TW.muted)
             }
             Spacer(minLength: 4)
             statusPill(status)

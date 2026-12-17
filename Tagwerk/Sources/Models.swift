@@ -103,6 +103,30 @@ struct AnchorTemplate: Codable, Identifiable, Hashable {
     var address: String? = nil
     /// So viele Minuten vor der Zeit ankommen
     var earlyMinutes: Int? = nil
+    /// Gilt erst ab / nur bis (jeweils einschließlich)
+    var validFrom: Date? = nil
+    var validUntil: Date? = nil
+    /// Arbeit: fällt bei „krank / Urlaub“ weg
+    var isWork: Bool? = nil
+}
+
+/// Wochenkontingent, z. B. Nebenjob 6 Std an freien Tagen.
+struct WorkQuota: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var title: String
+    var weeklyMinutes: Int
+    var address: String? = nil
+    var travel: Int = 15
+    var validUntil: Date? = nil
+}
+
+/// Gebuchter Einsatz eines Kontingents an einem Tag.
+struct QuotaBooking: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var quotaID: UUID
+    var day: Date
+    var minute: Int
+    var minutes: Int
 }
 
 enum AnchorSource { case routine, calendar, termin }
@@ -258,6 +282,10 @@ struct Settings: Codable, Hashable {
     var homeAddress: String? = nil
     /// Fahrzeit ab aktuellem Standort statt ab Zuhause
     var useLocation: Bool? = nil
+    /// Krankgeschrieben oder Urlaub bis einschließlich
+    var offUntil: Date? = nil
+    var offReason: String? = nil
+    var workSeeded: Bool? = nil
     var twitchChannel: String = ""
     var morningReminder = true
     var eveningReminder = true

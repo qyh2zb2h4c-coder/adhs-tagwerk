@@ -72,6 +72,7 @@ struct IchView: View {
                             if on { Task { await TravelService.shared.requestLocation() } }
                         }))
                     .tint(TW.orange)
+                    NavigationLink("Arbeit, Nebenjob, krank/Urlaub") { WorkEditor() }
                     NavigationLink("Feste Anker") { AnchorsEditor() }
                     NavigationLink("Haushalt") { ChoresEditor() }
                     NavigationLink("Kalender") { CalendarsEditor() }
@@ -198,7 +199,19 @@ struct AnchorDetail: View {
             } footer: {
                 Text("Mit Adresse rechnet Tagwerk die Fahrzeit mit Verkehr über Apple Karten aus und richtet den Aufbruch danach. Ohne Netz gilt die feste Minutenzahl. Start ist deine Zuhause-Adresse unter Ich › Planung.")
             }
-            Stepper("Dauer vor Ort: \(anchor.duration) Min", value: $anchor.duration, in: 0...240, step: 5)
+            Stepper("Dauer: \(TimeFmt.duration(anchor.duration)) (bis \(TimeFmt.hm(anchor.minute + anchor.duration)))", value: $anchor.duration, in: 0...720, step: anchor.duration >= 60 ? 15 : 5)
+            Toggle("Ist Arbeit (fällt bei krank/Urlaub weg)", isOn: Binding(get: { anchor.isWork ?? false }, set: { anchor.isWork = $0 })).tint(TW.orange)
+            Section("Gültig") {
+                Toggle("Erst ab", isOn: Binding(get: { anchor.validFrom != nil }, set: { anchor.validFrom = $0 ? Calendar.german.startOfDay(for: Date()) : nil })).tint(TW.orange)
+                if let f = anchor.validFrom {
+                    DatePicker("ab", selection: Binding(get: { f }, set: { anchor.validFrom = $0 }), displayedComponents: .date)
+                }
+                Toggle("Nur bis", isOn: Binding(get: { anchor.validUntil != nil }, set: { anchor.validUntil = $0 ? Calendar.german.date(byAdding: .month, value: 3, to: Date()) : nil })).tint(TW.orange)
+                if let u = anchor.validUntil {
+                    DatePicker("bis", selection: Binding(get: { u }, set: { anchor.validUntil = $0 }), displayedComponents: .date)
+                }
+            }
+            .environment(\.locale, Locale(identifier: "de_DE"))
             Toggle("Nur in der Übergangsphase", isOn: $anchor.onlyInPhase).tint(TW.orange)
             Section("Tage") {
                 let names = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]

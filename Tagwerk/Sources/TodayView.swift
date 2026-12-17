@@ -241,6 +241,7 @@ struct TimelineRowView: View {
                                 .multilineTextAlignment(.leading)
                         }
                         if let c = a.calendarName { Text(c).font(.caption).foregroundStyle(TW.muted) }
+                        if a.duration >= 60 { Text("bis \(TimeFmt.hm(a.minute + a.duration))").font(.caption).foregroundStyle(TW.muted) }
                     }
                     Spacer()
                     if a.optional {

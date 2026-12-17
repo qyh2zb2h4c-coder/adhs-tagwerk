@@ -28,6 +28,7 @@ struct EveningPlanningView: View {
 
                     SectionTitle(text: "1. Anker für morgen")
                     AnchorReviewList(day: tomorrow)
+                    QuotaDayCard(day: tomorrow)
                     ForEach(store.calendarItems(tomorrow).filter { $0.minute == nil }) { item in
                         CalItemRow(item: item, mine: store.isMine(item), corrected: store.isCorrected(item),
                                    onTime: { editing = item }, onMine: { store.setMine(item.id, !store.isMine(item)) })
