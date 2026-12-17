@@ -50,7 +50,7 @@ enum DayPlanner {
                      now: Int?) -> DayPlanResult {
         // Belegte Zeiten
         var busy: [(Int, Int)] = []
-        for a in anchors {
+        for a in anchors where !a.optional {
             let before = a.travel > 0 ? a.travel + prep : 0
             let after = a.duration + (a.travel > 0 ? a.travel : 0)
             busy.append((a.minute - before, a.minute + after))
@@ -115,7 +115,7 @@ enum DayPlanner {
         // Zeitstrahl
         var rows: [TimelineRow] = []
         for a in anchors {
-            if a.travel > 0 {
+            if a.travel > 0 && !a.optional {
                 let away = a.minute - a.travel - prep
                 rows.append(TimelineRow(id: "leave-\(a.id)", minute: away, kind: .leave(a, controllerAway: away)))
             }
@@ -130,6 +130,7 @@ enum DayPlanner {
         rows.sort { $0.minute < $1.minute }
 
         let next = anchors.filter { a in
+            if a.optional { return false }
             guard let now else { return true }
             return a.minute > now
         }.min { $0.minute < $1.minute }

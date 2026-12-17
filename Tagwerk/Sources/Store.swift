@@ -198,22 +198,103 @@ final class Store {
 
     // MARK: Anker und Plan
 
-    func anchors(on day: Date) -> [DayAnchor] {
+    /// Feste Punkte eines Tages. Ohne includeHidden fehlen „Nur Info“ und entfallene Anker.
+    func anchors(on day: Date, includeHidden: Bool = false) -> [DayAnchor] {
         let wd = Calendar.german.component(.weekday, from: day)
-        var out: [DayAnchor] = anchors
-            .filter { $0.weekdays.contains(wd) && (!$0.onlyInPhase || phaseCovers(day)) }
-            .map { DayAnchor(id: $0.id.uuidString, title: $0.title, minute: $0.minute, travel: $0.travel, duration: $0.duration, source: .routine) }
-        for c in calendarItems(day) where isMine(c) {
-            if let m = c.minute {
-                out.append(DayAnchor(id: c.id, title: c.title, minute: m, travel: 0, duration: c.duration, source: .calendar, calendarName: c.calendarName))
-            }
+        var out: [DayAnchor] = []
+        for a in anchors where a.weekdays.contains(wd) && (!a.onlyInPhase || phaseCovers(day)) {
+            let key = routineKey(a.id, day)
+            let o = overrides[key]
+            var d = DayAnchor(id: a.id.uuidString, title: a.title, minute: o?.minute ?? a.minute, travel: a.travel,
+                              duration: a.duration, source: .routine)
+            d.key = key
+            d.important = o?.important ?? false
+            d.optional = o?.optional ?? false
+            d.hidden = o?.mine == false
+            out.append(d)
+        }
+        for c in calendarItems(day) {
+            guard let m = c.minute else { continue }
+            var d = DayAnchor(id: c.id, title: c.title, minute: m, travel: 0, duration: c.duration,
+                              source: .calendar, calendarName: c.calendarName)
+            d.key = c.id
+            d.calendarID = c.calendarID
+            d.rawTitle = c.found == .subject ? c.rawTitle : nil
+            d.important = overrides[c.id]?.important ?? false
+            d.optional = isOptional(c)
+            d.hidden = !isMine(c)
+            out.append(d)
         }
         for t in tasks where t.kind == .termin && !t.isDone && t.day == day {
             if let m = t.time {
-                out.append(DayAnchor(id: t.id.uuidString, title: t.title, minute: m, travel: 0, duration: max(t.minutes, 30), source: .termin))
+                var d = DayAnchor(id: t.id.uuidString, title: t.title, minute: m, travel: 0, duration: max(t.minutes, 30), source: .termin)
+                d.key = t.id.uuidString
+                d.important = t.isPick
+                out.append(d)
             }
         }
+        if !includeHidden { out = out.filter { !$0.hidden } }
         return out.sorted { $0.minute < $1.minute }
+    }
+
+    /// Anker, die wirklich Zeit blockieren
+    func fixedAnchors(on day: Date) -> [DayAnchor] {
+        anchors(on: day).filter { !$0.optional }
+    }
+
+    func routineKey(_ id: UUID, _ day: Date) -> String { "routine|\(id)|\(TimeFmt.dayKey(day))" }
+
+    /// Sport, Spiele, Übertragungen: kann man, muss man nicht.
+    static func looksOptional(_ title: String) -> Bool {
+        let t = title.lowercased()
+        if ["⚽", "🏀", "🏈", "🏒", "🎾", "🏎", "📺"].contains(where: { title.contains($0) }) { return true }
+        if Rx.test("\\b(vs\\.?|gegen)\\b", t) { return true }
+        if Rx.test("\\b(fc|sv|vfl|vfb|tsv|bvb|fsv|sc|spvgg|borussia|eintracht|bayern|hertha|union)\\b.*\\s[-–:]\\s", t) { return true }
+        if Rx.test("\\b(livestream|übertragung|formel 1|grand prix|bundesliga|champions league)\\b", t) { return true }
+        return false
+    }
+
+    func isOptional(_ item: CalItem) -> Bool {
+        if let o = overrides[item.id]?.optional { return o }
+        if (settings.optionalCalendars ?? []).contains(item.calendarID) { return true }
+        return Store.looksOptional(item.rawTitle)
+    }
+
+    func status(of a: DayAnchor) -> AnchorStatus {
+        if a.hidden { return .info }
+        return a.optional ? .optional : .fix
+    }
+
+    func setStatus(_ s: AnchorStatus, for a: DayAnchor) {
+        var o = overrides[a.key] ?? EventOverride()
+        o.mine = s != .info
+        o.optional = s == .optional
+        overrides[a.key] = o
+    }
+
+    func setImportant(_ on: Bool, for a: DayAnchor) {
+        if a.source == .termin, let id = UUID(uuidString: a.key), let i = index(id) {
+            tasks[i].isPick = on
+            return
+        }
+        var o = overrides[a.key] ?? EventOverride()
+        o.important = on
+        overrides[a.key] = o
+    }
+
+    func setMinute(_ m: Int?, for a: DayAnchor) {
+        if a.source == .termin, let id = UUID(uuidString: a.key), let i = index(id) {
+            tasks[i].time = m
+            return
+        }
+        setOverride(a.key, minute: m)
+    }
+
+    func setCalendarOptional(_ id: String, _ on: Bool) {
+        var list = settings.optionalCalendars ?? []
+        list.removeAll { $0 == id }
+        if on { list.append(id) }
+        settings.optionalCalendars = list
     }
 
     func phaseCovers(_ day: Date) -> Bool {
@@ -393,7 +474,7 @@ final class Store {
         leaveIDs = []
         guard settings.leaveWarnings else { return }
         for day in [today, tomorrow] {
-            for a in anchors(on: day) where a.travel > 0 {
+            for a in fixedAnchors(on: day) where a.travel > 0 {
                 let away = a.minute - a.travel - prepMinutes
                 guard let base = Calendar.german.date(byAdding: .minute, value: away, to: day) else { continue }
                 let steps: [(Int, String)] = [

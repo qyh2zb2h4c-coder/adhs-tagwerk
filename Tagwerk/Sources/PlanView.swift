@@ -77,7 +77,7 @@ struct PlanView: View {
 
     private var dayRows: [Row] {
         var rows: [Row] = store.anchors(on: day).filter { $0.source != .termin }.map {
-            Row(id: $0.id, minute: $0.minute, title: $0.title, tag: $0.source == .calendar ? "Kalender" : "Anker", color: TW.ink2, task: nil)
+            Row(id: $0.id, minute: $0.minute, title: $0.title, tag: $0.optional ? "Optional" : ($0.source == .calendar ? "Kalender" : "Anker"), color: $0.optional ? TW.bar : TW.ink2, task: nil)
         }
         for t in store.tasks(on: day) {
             let color: Color = t.kind == .besorgung ? TW.blue : (t.kind == .termin ? TW.ink2 : TW.orange)
@@ -156,7 +156,7 @@ struct PlanView: View {
     // MARK: Besorgungen
 
     private var tourAnchor: DayAnchor? {
-        store.anchors(on: store.today).first { $0.travel > 0 && $0.minute > store.nowMinute }
+        store.fixedAnchors(on: store.today).first { $0.travel > 0 && $0.minute > store.nowMinute }
     }
 
     private var errandsSection: some View {

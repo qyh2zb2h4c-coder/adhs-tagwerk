@@ -9,10 +9,10 @@ struct AufbruchView: View {
 
     private var target: (DayAnchor, Date)? {
         let now = store.nowMinute
-        if let a = store.anchors(on: store.today).first(where: { $0.travel > 0 && $0.minute + 5 > now }) {
+        if let a = store.fixedAnchors(on: store.today).first(where: { $0.travel > 0 && $0.minute + 5 > now }) {
             return (a, store.today)
         }
-        if let a = store.anchors(on: store.tomorrow).first(where: { $0.travel > 0 }) {
+        if let a = store.fixedAnchors(on: store.tomorrow).first(where: { $0.travel > 0 }) {
             return (a, store.tomorrow)
         }
         return nil

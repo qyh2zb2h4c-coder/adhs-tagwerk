@@ -9,6 +9,7 @@ struct MorningPlanningView: View {
     @State private var extraOn: Set<UUID> = []
     @State private var prepared = false
     @State private var busy = false
+    @State private var editTask: TaskItem? = nil
 
     var body: some View {
         NavigationStack {
@@ -24,14 +25,11 @@ struct MorningPlanningView: View {
                 .padding(.bottom, 30)
             }
             .background(TW.bg)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Später") { dismiss() }.foregroundStyle(TW.muted)
-                }
-                ToolbarItem(placement: .principal) {
-                    Text("Morgen-Planung · \(step) von 3").font(.subheadline.weight(.bold))
-                }
+            .safeAreaInset(edge: .top) {
+                PlanningTopBar(title: "Morgen-Planung · \(step) von 3") { dismiss() }
             }
+            .toolbar(.hidden, for: .navigationBar)
+            .sheet(item: $editTask) { t in TaskEditSheet(task: t) }
             .sheet(item: $editing) { item in
                 TimePickerSheet(title: item.title, minute: item.minute) { m in
                     store.setOverride(item.id, minute: m)
@@ -54,33 +52,18 @@ struct MorningPlanningView: View {
         VStack(alignment: .leading, spacing: 14) {
             ScreenHeader(kicker: TimeFmt.longDate(store.now), title: store.settings.name.isEmpty ? "Guten Morgen" : "Guten Morgen, \(store.settings.name)")
             Text("Das steht heute im Kalender. Stimmt das so?").font(.title3.weight(.bold))
-            Text("Uhrzeiten, die nur im Betreff stehen, liest Tagwerk heraus. Tippe eine Zeit an, um sie zu ändern. Deine Korrekturen gelten nur in Tagwerk.")
+            Text("Uhrzeiten, die nur im Betreff stehen, liest Tagwerk heraus. Tippe einen Eintrag an, um Uhrzeit, Fix oder Optional und Wichtig zu ändern. Korrekturen gelten nur in Tagwerk.")
                 .font(.subheadline).foregroundStyle(TW.muted)
             CalendarAccessCard()
-            let items = store.calendarItems(store.today)
-            if CalendarService.shared.isAuthorized && items.isEmpty {
+            let noTime = store.calendarItems(store.today).filter { $0.minute == nil }
+            if CalendarService.shared.isAuthorized && store.calendarItems(store.today).isEmpty {
                 Text("Heute keine Kalendereinträge.").foregroundStyle(TW.muted).card()
             }
-            ForEach(items) { item in
+            AnchorReviewList(day: store.today)
+            ForEach(noTime) { item in
                 CalItemRow(item: item, mine: store.isMine(item), corrected: store.isCorrected(item),
                            onTime: { editing = item },
                            onMine: { store.setMine(item.id, !store.isMine(item)) })
-            }
-            let routine = store.anchors(on: store.today).filter { $0.source == .routine }
-            if !routine.isEmpty {
-                SectionTitle(text: "Deine festen Anker")
-                VStack(spacing: 0) {
-                    ForEach(routine) { a in
-                        HStack {
-                            Text(TimeFmt.hm(a.minute)).font(.subheadline.monospacedDigit().weight(.bold)).frame(width: 46, alignment: .leading)
-                            Text(a.title)
-                            Spacer()
-                            if a.travel > 0 { Text("\(a.travel) Min Weg").font(.caption).foregroundStyle(TW.muted) }
-                        }
-                        .padding(.vertical, 8)
-                    }
-                }
-                .card()
             }
             Text("Pflicht-Schritt, etwa 1 Minute. Kommt bei jedem Öffnen wieder, bis er fertig ist.")
                 .font(.footnote).foregroundStyle(TW.muted)
@@ -100,13 +83,31 @@ struct MorningPlanningView: View {
                 SectionTitle(text: "Schon für heute")
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(todayTasks) { t in
-                        HStack {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(TW.orange)
-                            Text(t.title)
-                            Spacer()
-                            Text("\(t.minutes) Min").font(.caption).foregroundStyle(TW.muted)
+                        HStack(spacing: 10) {
+                            Button {
+                                var x = t
+                                x.isPick.toggle()
+                                store.update(x)
+                                Haptics.tap()
+                            } label: {
+                                Image(systemName: t.isPick ? "star.fill" : "star").foregroundStyle(t.isPick ? TW.orange : TW.bar)
+                                    .frame(width: 28, height: 28)
+                            }
+                            .buttonStyle(.plain)
+                            Button { editTask = t } label: {
+                                HStack {
+                                    Text(t.title).foregroundStyle(TW.ink)
+                                    Spacer()
+                                    Text((t.time.map { TimeFmt.hm($0) + " · " } ?? "") + "\(t.minutes) Min")
+                                        .font(.caption).foregroundStyle(TW.muted)
+                                    Image(systemName: "pencil").font(.caption).foregroundStyle(TW.bar)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
+                    Text("Stern = wichtig, kommt zuerst dran. Antippen zum Bearbeiten.").font(.caption).foregroundStyle(TW.muted)
                 }
                 .card()
             }

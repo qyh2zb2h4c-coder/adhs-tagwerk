@@ -180,17 +180,35 @@ struct TodayView: View {
 struct TimelineRowView: View {
     @Environment(Store.self) private var store
     let row: TimelineRow
+    var day: Date? = nil
+    @State private var editAnchor: DayAnchor? = nil
 
     var body: some View {
         switch row.kind {
         case .anchor(let a):
-            line(time: a.minute, dot: TW.ink2) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(a.title).font(.body.weight(.bold))
-                    if let c = a.calendarName { Text(c).font(.caption).foregroundStyle(TW.muted) }
+            Button { editAnchor = a } label: {
+                line(time: a.minute, dot: a.optional ? TW.bar : TW.ink2) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 4) {
+                            if a.important { Image(systemName: "star.fill").font(.caption).foregroundStyle(TW.orange) }
+                            Text(a.title).font(.body.weight(a.optional ? .semibold : .bold))
+                                .foregroundStyle(a.optional ? TW.muted : TW.ink)
+                                .multilineTextAlignment(.leading)
+                        }
+                        if let c = a.calendarName { Text(c).font(.caption).foregroundStyle(TW.muted) }
+                    }
+                    Spacer()
+                    if a.optional {
+                        Pill(text: "Optional", bg: TW.line, fg: TW.muted)
+                    } else {
+                        Pill(text: a.source == .termin ? "Termin" : "Anker", bg: TW.ink2, fg: .white)
+                    }
                 }
-                Spacer()
-                Pill(text: a.source == .termin ? "Termin" : "Anker", bg: TW.ink2, fg: .white)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .sheet(item: $editAnchor) { x in
+                AnchorEditSheet(anchor: x, day: day ?? store.today).presentationDetents([.medium, .large])
             }
         case .leave(let a, let away):
             line(time: away, dot: TW.orange) {

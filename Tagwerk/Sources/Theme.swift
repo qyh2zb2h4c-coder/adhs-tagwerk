@@ -138,3 +138,24 @@ enum Haptics {
         UINotificationFeedbackGenerator().notificationOccurred(.warning)
     }
 }
+
+/// Kopfzeile der Pflicht-Planung mit „Später“, ohne die Überschrift zu verdecken.
+struct PlanningTopBar: View {
+    var title: String
+    var onLater: () -> Void
+    var body: some View {
+        HStack {
+            Button(action: onLater) {
+                Text("Später").font(.subheadline.weight(.bold)).foregroundStyle(TW.ink)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(TW.card, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            Spacer()
+            Text(title).font(.subheadline.weight(.bold)).foregroundStyle(TW.muted)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(TW.bg)
+    }
+}

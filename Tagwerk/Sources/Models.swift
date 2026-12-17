@@ -111,6 +111,28 @@ struct DayAnchor: Identifiable, Hashable {
     var duration: Int
     var source: AnchorSource
     var calendarName: String? = nil
+    /// Kann, muss nicht: blockiert keine Zeit
+    var optional = false
+    var important = false
+    /// „Nur Info“ oder „Entfällt“, nur in Planungslisten sichtbar
+    var hidden = false
+    /// Schlüssel für Korrekturen (overrides)
+    var key: String = ""
+    var calendarID: String? = nil
+    /// Uhrzeit nur aus dem Betreff gelesen
+    var rawTitle: String? = nil
+}
+
+enum AnchorStatus: String, CaseIterable, Identifiable {
+    case fix, optional, info
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .fix: return "Fix"
+        case .optional: return "Optional"
+        case .info: return "Nur Info"
+        }
+    }
 }
 
 // MARK: - Haushalt
@@ -206,6 +228,8 @@ struct DayLog: Codable, Hashable {
 struct EventOverride: Codable, Hashable {
     var minute: Int? = nil
     var mine: Bool? = nil
+    var optional: Bool? = nil
+    var important: Bool? = nil
 }
 
 // MARK: - Einstellungen
@@ -219,6 +243,8 @@ struct Settings: Codable, Hashable {
     var dayEndHour = 21
     var stallMinutes = 10
     var excludedCalendars: [String] = []
+    /// Kalender, deren Termine immer optional sind (z. B. Spielpläne)
+    var optionalCalendars: [String]? = nil
     var twitchChannel: String = ""
     var morningReminder = true
     var eveningReminder = true

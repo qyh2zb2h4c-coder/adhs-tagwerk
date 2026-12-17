@@ -9,24 +9,32 @@ struct EveningPlanningView: View {
     @State private var rampeDone = false
     @State private var editing: CalItem? = nil
     @State private var loaded = false
+    @State private var editTask: TaskItem? = nil
+
+    private func taskSub(_ t: TaskItem) -> String {
+        var parts = [t.kind.label, "\(t.minutes) Min"]
+        if let m = t.time { parts.append(TimeFmt.hm(m)) }
+        return parts.joined(separator: " · ")
+    }
 
     var body: some View {
         let tomorrow = store.tomorrow
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    ScreenHeader(kicker: "\(TimeFmt.weekdayShort(store.now)), \(TimeFmt.hm(store.nowMinute)) · Abend-Planung",
+                    ScreenHeader(kicker: "\(TimeFmt.weekdayShort(store.now)), \(TimeFmt.hm(store.nowMinute))",
                                  title: "Morgen, \(TimeFmt.weekdayLong(tomorrow))")
                     Text("Zwei Minuten, dann ist der Kopf frei.").foregroundStyle(TW.muted)
 
                     SectionTitle(text: "1. Anker für morgen")
-                    anchorsCard(tomorrow)
+                    AnchorReviewList(day: tomorrow)
                     ForEach(store.calendarItems(tomorrow).filter { $0.minute == nil }) { item in
                         CalItemRow(item: item, mine: store.isMine(item), corrected: store.isCorrected(item),
                                    onTime: { editing = item }, onMine: { store.setMine(item.id, !store.isMine(item)) })
                     }
 
-                    SectionTitle(text: "2. Drei Dinge für morgen", trailing: "\(picks.count) von 3")
+                    SectionTitle(text: "2. Drei wichtige Dinge für morgen", trailing: "\(picks.count) von 3")
+                    Text("Stern = wichtig. Antippen zum Bearbeiten.").font(.footnote).foregroundStyle(TW.muted).padding(.horizontal, 4)
                     pickCard
 
                     SectionTitle(text: "3. Startrampe für morgen früh")
@@ -45,11 +53,11 @@ struct EveningPlanningView: View {
                 .padding(.bottom, 30)
             }
             .background(TW.bg)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Später") { dismiss() }.foregroundStyle(TW.muted)
-                }
+            .safeAreaInset(edge: .top) {
+                PlanningTopBar(title: "Abend-Planung") { dismiss() }
             }
+            .toolbar(.hidden, for: .navigationBar)
+            .sheet(item: $editTask) { t in TaskEditSheet(task: t) }
             .sheet(item: $editing) { item in
                 TimePickerSheet(title: item.title, minute: item.minute) { m in store.setOverride(item.id, minute: m) }
                     .presentationDetents([.medium])
@@ -91,19 +99,29 @@ struct EveningPlanningView: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(candidates) { t in
                 let on = picks.contains(t.id)
-                Button {
-                    Haptics.tap()
-                    if on { picks.remove(t.id) } else if picks.count < 3 { picks.insert(t.id) }
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(on ? TW.orange : TW.bar)
-                        Text(t.title).foregroundStyle(TW.ink)
-                        Spacer()
-                        Text(t.kind.label).font(.caption).foregroundStyle(TW.muted)
+                HStack(spacing: 12) {
+                    Button {
+                        Haptics.tap()
+                        if on { picks.remove(t.id) } else if picks.count < 3 { picks.insert(t.id) }
+                    } label: {
+                        Image(systemName: on ? "star.fill" : "star").font(.title3).foregroundStyle(on ? TW.orange : TW.bar)
+                            .frame(width: 32, height: 32)
                     }
-                    .padding(.vertical, 8)
+                    .buttonStyle(.plain)
+                    Button { editTask = t } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(t.title).foregroundStyle(TW.ink)
+                                Text(taskSub(t)).font(.caption).foregroundStyle(TW.muted)
+                            }
+                            Spacer()
+                            Image(systemName: "pencil").font(.caption).foregroundStyle(TW.bar)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
+                .padding(.vertical, 6)
             }
             HStack {
                 TextField("Neues Ding für morgen", text: $newTitle)
