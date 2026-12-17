@@ -41,7 +41,7 @@ final class Store {
     /// Live-Fahrzeit pro Anker und Tag (Schlüssel routineKey)
     var travelCache: [String: Int] = [:] { didSet { save() } }
     /// Läuft gerade Freizeit? Dann deutlichere Erinnerungen.
-    var freizeit: Freizeit? = nil { didSet { save(); refreshNotifications() } }
+    var freizeit: Freizeit? = nil { didSet { save(); if !loading { refreshNotifications() } } }
 
     // Nur zur Laufzeit
     var tab: AppTab = .heute
