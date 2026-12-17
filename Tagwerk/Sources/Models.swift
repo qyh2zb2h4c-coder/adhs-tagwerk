@@ -127,6 +127,8 @@ struct QuotaBooking: Codable, Identifiable, Hashable {
     var day: Date
     var minute: Int
     var minutes: Int
+    /// Aus Clocki übernommen (Schicht-ID)
+    var clockiID: String? = nil
 }
 
 enum AnchorSource { case routine, calendar, termin }
@@ -286,6 +288,13 @@ struct Settings: Codable, Hashable {
     var offUntil: Date? = nil
     var offReason: String? = nil
     var workSeeded: Bool? = nil
+    /// „Schichten eintragen?“ nicht mehr fragen
+    var workAskDismissed: Bool? = nil
+    var workAskLater: Date? = nil
+    var clockiURL: String? = nil
+    var clockiEnabled: Bool? = nil
+    var clockiLastSync: Date? = nil
+    var clockiStatus: String? = nil
     var twitchChannel: String = ""
     var morningReminder = true
     var eveningReminder = true

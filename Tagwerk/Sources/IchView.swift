@@ -43,6 +43,19 @@ struct IchView: View {
                     Text(timeSense).font(.subheadline).foregroundStyle(TW.muted)
                 }
                 Section {
+                    NavigationLink {
+                        WorkEditor()
+                    } label: {
+                        HStack {
+                            Image(systemName: "briefcase.fill").foregroundStyle(TW.orange)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Schichten eintragen").foregroundStyle(TW.ink)
+                                Text("Feste, einzelne, Nebenjob, krank/Urlaub").font(.caption).foregroundStyle(TW.muted)
+                            }
+                        }
+                    }
+                }
+                Section {
                     Button {
                         store.showPhase = true
                     } label: {
@@ -72,7 +85,6 @@ struct IchView: View {
                             if on { Task { await TravelService.shared.requestLocation() } }
                         }))
                     .tint(TW.orange)
-                    NavigationLink("Arbeit, Nebenjob, krank/Urlaub") { WorkEditor() }
                     NavigationLink("Feste Anker") { AnchorsEditor() }
                     NavigationLink("Haushalt") { ChoresEditor() }
                     NavigationLink("Kalender") { CalendarsEditor() }

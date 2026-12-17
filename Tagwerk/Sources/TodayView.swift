@@ -11,6 +11,7 @@ struct TodayView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     header
                     if !log.morningDone { morningBanner }
+                    WorkAskCard()
                     if let reset = log.resetAt { resetBanner(reset) }
                     nextAnchorCard(plan)
                     freizeitCard(plan)

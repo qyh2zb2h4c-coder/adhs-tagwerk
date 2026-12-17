@@ -70,7 +70,6 @@ final class Store {
 
     init() {
         load()
-        seedWork()
         loading = false
         save()
         rollOver()
@@ -149,25 +148,6 @@ final class Store {
             MiniRoutine(name: "Haushalt-Mini", steps: ["Spülmaschine", "Eine Fläche frei"]),
             MiniRoutine(name: "Abend-Mini", steps: ["Tasche an die Tür", "Handy laden"])
         ], weeklyGoal: 10)
-    }
-
-    /// Arbeitszeiten ab nächster Woche bis Ende März (einmalig angelegt, Startzeiten anpassbar).
-    private func seedWork() {
-        guard settings.workSeeded != true else { return }
-        settings.workSeeded = true
-        let cal = Calendar.german
-        var c = DateComponents(); c.year = 2026; c.month = 12; c.day = 21
-        let from = cal.date(from: c) ?? Date()
-        var e = DateComponents(); e.year = 2027; e.month = 3; e.day = 31
-        let until = cal.date(from: e)
-        guard until.map({ $0 > Date() }) ?? true else { return }
-        anchors.append(AnchorTemplate(title: "Arbeit", minute: 8 * 60, weekdays: [2, 3], travel: 20, duration: 8 * 60,
-                                      validFrom: from, validUntil: until, isWork: true))
-        anchors.append(AnchorTemplate(title: "Arbeit", minute: 8 * 60, weekdays: [5, 6], travel: 20, duration: 4 * 60,
-                                      validFrom: from, validUntil: until, isWork: true))
-        if quotas.isEmpty {
-            quotas.append(WorkQuota(title: "Nebenjob", weeklyMinutes: 6 * 60, validUntil: until))
-        }
     }
 
     var isOff: Bool { isOff(on: today) }

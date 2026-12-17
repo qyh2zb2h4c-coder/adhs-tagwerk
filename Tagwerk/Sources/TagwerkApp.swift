@@ -87,6 +87,7 @@ struct RootView: View {
         store.calendarVersion += 1
         store.refreshNotifications()
         Task { await store.refreshTravel() }
+        ClockiSync.shared.run()
         if store.isStalled { showStall = true }
         guard !askedThisOpen, store.planning == nil else { return }
         askedThisOpen = true
