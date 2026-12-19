@@ -97,6 +97,7 @@ struct IchView: View {
                 } footer: {
                     Text("Für den Kleidungs-Tipp nach Wetter und Alter, die Packliste bei Ausflügen und Ideen, die zum Wetter passen. Warme Ideen kommen zuerst, wenn „Kalte Hände“ an ist.")
                 }
+                NapperSection()
                 Section {
                     SecureField("Google-Places-Schlüssel (optional)", text: Binding(
                         get: { store.settings.googleKey ?? "" },

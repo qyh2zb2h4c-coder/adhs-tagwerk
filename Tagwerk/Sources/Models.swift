@@ -87,6 +87,10 @@ struct TaskItem: Codable, Identifiable, Hashable {
     var kidRide: KidRide? = nil
     /// Abgehakt in „Habe ich alles?“
     var packed: [String]? = nil
+    /// Startet, sobald Leo aufwacht (Napper), statt zu fester Uhrzeit
+    var afterLeo: Bool? = nil
+    /// Uhrzeit wurde beim Aufwachen gesetzt
+    var leoTimed: Bool? = nil
 
     var isDone: Bool { doneAt != nil }
 }
@@ -316,6 +320,11 @@ struct Settings: Codable, Hashable {
     var coldHands: Bool? = nil
     /// Eigener Google-Places-Schlüssel für Öffnungszeiten (optional)
     var googleKey: String? = nil
+    /// Napper-Verbindung über Kurzbefehle
+    var napperOn: Bool? = nil
+    var napperAlert: NapperAlert? = nil
+    /// An Arbeitstagen keine Aufwach-Meldung, nur Status
+    var napperQuietWork: Bool? = nil
 }
 
 // MARK: - Zeit-Helfer
