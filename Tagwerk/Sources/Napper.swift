@@ -246,9 +246,39 @@ extension Store {
         return lens[lens.count / 2]
     }
 
-    /// Voraussichtliches Aufwachen, wenn Leo gerade tagsüber schläft
+    /// Schlaf, der abends oder nachts beginnt, ist Nachtschlaf
+    static func isNight(_ start: Date) -> Bool {
+        let h = Calendar.german.component(.hour, from: start)
+        return h >= 18 || h < 4
+    }
+
+    var leoNightSleep: Bool {
+        guard leo.asleep == true, let s = leo.since else { return false }
+        return Store.isNight(s)
+    }
+
+    /// Übliche Aufwachzeit am Morgen (Minute des Tages) aus den letzten zwei Wochen, nil ohne Daten
+    var typicalMorningWake: Int? {
+        let from = now.addingTimeInterval(-14 * 86400)
+        let ends = (leo.sleeps ?? []).compactMap { s -> Int? in
+            guard let e = s.end, s.start > from, Store.isNight(s.start) else { return nil }
+            let m = TimeFmt.minuteOfDay(e)
+            return (4 * 60...10 * 60).contains(m) ? m : nil
+        }.sorted()
+        guard !ends.isEmpty else { return nil }
+        return ends[ends.count / 2]
+    }
+
+    /// Voraussichtliches Aufwachen, tagsüber und nachts
     var leoExpectedWake: Date? {
         guard leo.asleep == true, let s = leo.since else { return nil }
+        if Store.isNight(s) {
+            let m = typicalMorningWake ?? (6 * 60 + 30)
+            let cal = Calendar.german
+            var day = cal.startOfDay(for: s)
+            if cal.component(.hour, from: s) >= 18 { day = cal.date(byAdding: .day, value: 1, to: day) ?? day }
+            return cal.date(byAdding: .minute, value: m, to: day)
+        }
         return s.addingTimeInterval(Double(typicalNapMinutes) * 60)
     }
 
@@ -291,7 +321,7 @@ struct LeoCard: View {
                     statusCard
                     if store.leoSleepsLong && !hideLong { longCard }
                     ForEach(store.waitingForLeo) { t in waitingCard(t) }
-                    if store.leo.asleep == true { sleepIdeas }
+                    if store.leo.asleep == true && !store.leoNightSleep { sleepIdeas }
                 }
             }
         }
@@ -321,10 +351,15 @@ struct LeoCard: View {
         let sub: String
         if asleep {
             title = "\(name) schläft" + (l.since.map { " seit \(TimeFmt.hm(TimeFmt.minuteOfDay($0)))" } ?? "")
-            if let w = store.leoExpectedWake, Calendar.german.component(.hour, from: l.since ?? store.now) < 18 {
-                sub = store.now > w ? "schläft länger als sonst" : "wach ca. ab \(TimeFmt.hm(TimeFmt.minuteOfDay(w))) · aus den letzten Tagen"
+            if let w = store.leoExpectedWake {
+                let at = TimeFmt.hm(TimeFmt.minuteOfDay(w))
+                if store.leoNightSleep {
+                    sub = "Nachtschlaf · wach ca. \(at)" + (store.typicalMorningWake == nil ? " (geschätzt)" : " · aus den letzten Tagen")
+                } else {
+                    sub = store.now > w ? "schläft länger als sonst" : "wach ca. ab \(at) · aus den letzten Tagen"
+                }
             } else {
-                sub = "Nachtschlaf"
+                sub = "schläft"
             }
         } else {
             title = "\(name) ist wach" + (l.since.map { " seit \(TimeFmt.hm(TimeFmt.minuteOfDay($0)))" } ?? "")
@@ -465,7 +500,7 @@ struct LeoStats: View {
                 let left = Int(w.timeIntervalSince(now) / 60)
                 wakeSub = left > 0 ? "in \(TimeFmt.duration(left))" : "schläft länger"
             } else {
-                wakeValue = "–"; wakeSub = "Nachtschlaf"
+                wakeValue = "–"; wakeSub = "unbekannt"
             }
         } else if let n = next, let s = l.since {
             wakeValue = TimeFmt.duration(max(0, Int(n.timeIntervalSince(s) / 60)))
