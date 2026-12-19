@@ -222,13 +222,17 @@ struct ThoughtRow: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top) {
                 TextField("Titel", text: $item.title).font(.body.weight(.bold))
-                Button {
-                    Haptics.tap()
-                    item.kind = item.kind.next
-                } label: {
-                    Pill(text: item.kind.label, bg: kindColors.0, fg: kindColors.1)
+                if item.stops.isEmpty {
+                    Button {
+                        Haptics.tap()
+                        item.kind = item.kind.next
+                    } label: {
+                        Pill(text: item.kind.label, bg: kindColors.0, fg: kindColors.1)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Pill(text: "Ausflug", bg: TW.orange, fg: TW.ink)
                 }
-                .buttonStyle(.plain)
                 Button(action: onRemove) { Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(TW.muted) }
                     .buttonStyle(.plain).padding(.leading, 4)
             }
@@ -249,7 +253,6 @@ struct ThoughtRow: View {
                 }
             }
             HStack(spacing: 6) {
-                if !item.stops.isEmpty { Pill(text: "Ausflug", bg: TW.orange, fg: TW.ink) }
                 if let w = item.when { Pill(text: w, bg: TW.ink2, fg: .white) }
                 ForEach(item.questions, id: \.self) { q in Pill(text: q, bg: TW.orangeTag, fg: TW.orangeTagText) }
                 if item.when == nil && item.questions.isEmpty { Pill(text: "Alles klar", bg: TW.greenSoft, fg: TW.green) }

@@ -114,6 +114,9 @@ enum RuleThoughtParser {
             .map { ThoughtItem(title: cap(shorten($0, 60)), kind: .gedanke, when: nil, questions: [], source: $0) }
     }
 
+    /// „jetzt gleich“, „sofort“: es geht gleich los
+    static let nowPattern = "\\b(jetzt gleich|gleich jetzt|jetzt sofort|sofort|gleich los|jetzt los|gleich mit|jetzt mit|jetzt)\\b"
+
     /// „heute Morgen“ ist heute, nicht morgen.
     static func normalizeDay(_ s: String) -> String {
         Rx.replace("\\bheute\\s+(morgen|früh|frueh)\\b", in: s.lowercased(), with: "heute vormittag")
@@ -128,6 +131,7 @@ enum RuleThoughtParser {
             if low.contains("übermorgen") { return "Übermorgen \(m[1]):\(mm)" }
             return (Rx.test("\\bmorgen\\b", low) ? "Morgen " : "Heute ") + "\(m[1]):\(mm)"
         }
+        if Rx.test(RuleThoughtParser.nowPattern, low) { return "Jetzt gleich" }
         if low.contains("heute abend") { return "Heute Abend" }
         if low.contains("morgen früh") { return "Morgen früh" }
         if low.contains("übermorgen") { return "Übermorgen" }
@@ -204,7 +208,13 @@ enum RuleThoughtParser {
         else if low.contains("morgen") { day = cal.date(byAdding: .day, value: 1, to: today) }
         else if low.contains("heute") { day = today }
         else if low.contains("wochenende") { day = Chore.next(weekday: 7, onOrAfter: today, cal: cal) }
-        let minute = TitleTime.minute(in: low)
+        var minute = TitleTime.minute(in: low)
+        // „Jetzt gleich“: Ankunft in etwa einer halben Stunde, Tagwerk rechnet die Fahrt dann live
+        if minute == nil && Rx.test(nowPattern, low) {
+            day = today
+            let m = TimeFmt.minuteOfDay(now) + 25
+            minute = min(((m + 4) / 5) * 5, 23 * 60 + 55)
+        }
         if day == nil && minute != nil { day = today }
         var label: String? = nil
         if minute == nil {
@@ -215,88 +225,211 @@ enum RuleThoughtParser {
     }
 }
 
-/// Erkennt einen Ausflug: „erst zu IKEA in Fürth, danach zu Selgros“ wird EIN Eintrag mit zwei Halten.
+/// Erkennt einen Ausflug: „erst zu IKEA in Fürth, danach zu Selgros“ wird EIN Eintrag mit zwei Halten,
+/// und was man dort kauft, gehört zum jeweiligen Halt.
 enum RuleTripParser {
     private static let notPlaces: Set<String> = [
         "hause", "haus", "fuß", "fuss", "mir", "dir", "ihm", "ihr", "uns", "euch", "ende", "schluss", "beispiel",
         "arbeit", "schule", "krippe", "kita", "bett", "spät", "früh", "mittag", "abend", "morgen", "zeit", "viel",
-        "wenig", "hilfe", "besuch", "anfang", "essen", "tisch", "glück", "dem", "der", "den", "einem", "einer"
+        "wenig", "hilfe", "besuch", "anfang", "essen", "tisch", "glück", "dem", "der", "den", "die", "das", "einem", "einer",
+        "küche", "bad", "badewanne", "keller", "garten", "wohnzimmer", "kinderzimmer", "dusche", "stadt", "ruhe", "pause"
     ]
+
+    static let goVerbs = "\\b(fahren|fahre|fährt|hinfahren|rausfahren|losfahren|gehen|gehe|geh|gehst|laufen)\\b"
+    static let buyVerbs = "(besorgen|kaufen|einkaufen|holen|abholen|erledigen|bestellen|tauschen|umtauschen|zurückgeben|mitnehmen)"
 
     static func detect(_ text: String, kidName: String?) -> ThoughtItem? {
         let clean = text.replacingOccurrences(of: "„", with: "").replacingOccurrences(of: "“", with: "").replacingOccurrences(of: "\"", with: "")
         let sentences = Rx.split("[.!?\\n]+", clean).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         var stops: [TripStop] = []
         var used: [String] = []
-        for s in sentences {
-            var found: [(pos: Int, stop: TripStop)] = []
+        // Auch „und danach …“ ist ein neuer Abschnitt
+        let parts = sentences.flatMap { Rx.split(",?\\s+(?=(?:und\\s+)?(?:danach|dann|anschließend|im anschluss)\\b)", $0) }
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard let re = try? NSRegularExpression(pattern: "\\b(zu|zum|zur|nach|ins|in\\s+die|in\\s+den|in\\s+das)\\s+([\\w&'-]{2,}(?:\\s+[\\w&'-]+)?)", options: [.caseInsensitive]) else { return nil }
+        for s in parts {
+            var found: [(pos: Int, end: Int, stop: TripStop)] = []
             let ns = s as NSString
-            guard let re = try? NSRegularExpression(pattern: "\\b(?:zu|zum|zur|nach|ins)\\s+([\\w&'-]{2,}(?:\\s+[A-ZÄÖÜ][\\w&'-]+)?)", options: [.caseInsensitive]) else { continue }
             for m in re.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
-                var cand = ns.substring(with: m.range(at: 1))
-                // Zweites Wort nur behalten, wenn es kein Verb ist („Ikea fahren“)
-                let parts = cand.split(separator: " ").map(String.init)
-                if parts.count > 1, Rx.test("^(fahren|gehen|laufen|fahre|gehe)$", parts[1]) || parts[1].first?.isLowercase == true { cand = parts[0] }
+                let prep = ns.substring(with: m.range(at: 1)).lowercased()
+                var cand = ns.substring(with: m.range(at: 2))
+                var end = m.range.location + m.range.length
+                let words = cand.split(separator: " ").map(String.init)
+                // Zweites Wort nur behalten, wenn es großgeschrieben und kein Verb ist
+                if words.count > 1, words[1].first?.isLowercase == true || Rx.test("^(fahren|gehen|laufen|fahre|gehe)$", words[1]) {
+                    cand = words[0]
+                    end = m.range(at: 2).location + (words[0] as NSString).length
+                }
                 let low = cand.lowercased()
                 let first = cand.first.map { String($0) } ?? ""
                 if notPlaces.contains(low) { continue }
                 if let k = kidName?.lowercased(), !k.isEmpty, low == k { continue }
-                // „zu besorgen“, „zu erledigen“: kleingeschriebene Verben sind keine Orte
+                // „zu besorgen“: kleingeschriebene Verben sind keine Orte
                 if first == first.lowercased() && Rx.test("(en|ern|eln)$", low) { continue }
+                // „in die Ikea nach Fürth“: nach + Stadt direkt hinter einem Ort gehört zum Ort
+                if prep == "nach", let last = found.last,
+                   ns.substring(with: NSRange(location: last.end, length: max(0, m.range.location - last.end))).trimmingCharacters(in: .whitespaces).isEmpty {
+                    found[found.count - 1].stop.place += " " + RuleThoughtParser.cap(cand)
+                    found[found.count - 1].end = end
+                    continue
+                }
                 var name = RuleThoughtParser.cap(cand)
                 if let city = Rx.match("\\bin\\s+([\\wäöüß-]{3,})", in: s), city[1].first?.isUppercase == true,
-                   !["der", "die", "den", "dem", "das"].contains(city[1].lowercased()),
+                   !["Der", "Die", "Den", "Dem", "Das"].contains(city[1]),
                    city[1].lowercased() != low, !name.contains(city[1]) {
                     name += " " + city[1]
                 }
-                found.append((m.range.location, TripStop(place: name, minutes: 30)))
+                found.append((m.range.location, end, TripStop(place: name, minutes: 30)))
             }
             if found.isEmpty { continue }
             used.append(s)
-            // Was dort erledigt wird: „um (noch) zwei Eulen für Leo zu besorgen“
-            let purpose = "\\bum\\s+(?!\\d)(?:noch\\s+|dort\\s+|da\\s+)?(.+?)\\s+zu\\s+(besorgen|kaufen|holen|erledigen|abholen|bestellen|tauschen|zurückgeben|umtauschen)\\b"
-            if let p = Rx.match(purpose, in: s), let pos = Rx.position(purpose, in: s) {
-                let idx = found.lastIndex(where: { $0.pos < pos }) ?? 0
-                found[idx].stop.todo = RuleThoughtParser.cap(p[1])
+            // Was dort erledigt wird: „um zwei Eulen zu besorgen“ oder „und muss noch zwei Eulen besorgen“
+            let purposes = [
+                "\\bum\\s+(?!\\d)(?:noch\\s+|dort\\s+|da\\s+)?(.+?)\\s+zu\\s+" + buyVerbs + "\\b",
+                "\\bund\\s+(?:muss\\s+|will\\s+|möchte\\s+|soll\\s+|werde\\s+|würde\\s+)?(?:ich\\s+|wir\\s+)?(?:dort\\s+|da\\s+|noch\\s+)*(.+?)\\s+(?:zu\\s+)?" + buyVerbs + "\\b"
+            ]
+            // Nur im Text hinter dem jeweiligen Ort suchen, bis zum nächsten Ort
+            for idx in found.indices {
+                let from = found[idx].end
+                let to = idx + 1 < found.count ? found[idx + 1].pos : ns.length
+                guard to > from else { continue }
+                let seg = ns.substring(with: NSRange(location: from, length: to - from))
+                for pat in purposes {
+                    guard found[idx].stop.todo.isEmpty, let p = Rx.match(pat, in: seg) else { continue }
+                    let what = p[1].trimmingCharacters(in: .whitespaces)
+                    if !what.isEmpty && !Rx.test(goVerbs, what) {
+                        found[idx].stop.todo = RuleThoughtParser.cap(what)
+                    }
+                }
             }
             for f in found where !stops.contains(where: { $0.place.lowercased() == f.stop.place.lowercased() }) {
                 stops.append(f.stop)
             }
         }
         let low = clean.lowercased()
-        guard stops.count >= 2 || (stops.count == 1 && Rx.test("\\b(fahren|fahre|hinfahren|rausfahren|losfahren)\\b", low)) else { return nil }
-        var kid = false
-        if let k = kidName?.lowercased(), !k.isEmpty, low.contains(k), Rx.test("mitnehm|nehm\\w*\\s+.*\\bmit\\b|\\bmit\\b|dabei", low) { kid = true }
-        if Rx.test("\\b(kind|kleine|kleinen|tochter|sohn|baby)\\b.*\\b(mit|mitnehm\\w*|dabei)\\b", low) { kid = true }
+        guard stops.count >= 2 || (stops.count == 1 && Rx.test(goVerbs, low)) else { return nil }
         let when = RuleThoughtParser.whenLabel(low)
-        var q: [String] = []
-        if when == nil || !(when ?? "").contains(":") { q.append(when == nil ? "Wann?" : "Uhrzeit?") }
-        let title = stops.map(\.place).joined(separator: ", dann ")
-        return ThoughtItem(title: RuleThoughtParser.shorten(title, 60), kind: when?.contains(":") == true ? .termin : .besorgung,
-                           when: when, questions: q, source: used.joined(separator: ". "), stops: stops, withKid: kid)
+        var trip = ThoughtItem(title: "", kind: .besorgung, when: when, questions: [], source: used.joined(separator: ". "),
+                               stops: stops, withKid: kidAlong(low, kidName: kidName))
+        finish(&trip, text: low)
+        return trip
     }
 
-    /// Setzt den erkannten Ausflug an die Stelle der losen Einzelteile.
-    static func merge(_ text: String, items: [ThoughtItem], kidName: String?) -> [ThoughtItem] {
-        if items.contains(where: { !$0.stops.isEmpty }) {
-            return items.filter { !$0.stops.isEmpty || !isTripFragment($0, trip: items.first(where: { !$0.stops.isEmpty })!, kidName: kidName) }
+    static func kidAlong(_ low: String, kidName: String?) -> Bool {
+        if let k = kidName?.lowercased(), !k.isEmpty, low.contains(k), Rx.test("mitnehm|\\bmit\\b|dabei", low) { return true }
+        return Rx.test("\\b(kind|kleine|kleinen|tochter|sohn|baby)\\b.*\\b(mit|mitnehm\\w*|dabei)\\b|\\bmit\\s+(der|dem|meiner|meinem)\\s+(kleinen|tochter|sohn|kind|baby)\\b", low)
+    }
+
+    /// Titel, Art und Rückfragen eines Ausflugs passend setzen.
+    static func finish(_ trip: inout ThoughtItem, text low: String) {
+        var seen = Set<String>()
+        trip.stops = trip.stops.filter { seen.insert($0.place.lowercased()).inserted }
+        if (trip.when ?? "").isEmpty || !((trip.when ?? "").contains(":") || (trip.when ?? "").lowercased().contains("jetzt")) {
+            if Rx.test(RuleThoughtParser.nowPattern, low) { trip.when = "Jetzt gleich" }
         }
-        guard let trip = detect(text, kidName: kidName) else { return items }
-        let rest = items.filter { !isTripFragment($0, trip: trip, kidName: kidName) }
-        return [trip] + rest
+        let timed = (trip.when ?? "").contains(":") || (trip.when ?? "").lowercased().contains("jetzt")
+        trip.kind = timed ? .termin : .besorgung
+        trip.questions = trip.questions.filter { !["Uhrzeit?", "Wann?", "Wann genau?"].contains($0) }
+        if !timed { trip.questions.append(trip.when == nil ? "Wann?" : "Uhrzeit?") }
+        trip.title = RuleThoughtParser.shorten(trip.stops.map(\.place).joined(separator: ", dann "), 60)
     }
 
-    private static func isTripFragment(_ it: ThoughtItem, trip: ThoughtItem, kidName: String?) -> Bool {
+    /// Fasst alles zu EINEM Ausflug zusammen: mehrere erkannte Ausflüge werden Halte eines Ausflugs,
+    /// Einkäufe hängen am Halt davor, Einzelteile wie „mit Leo“ oder „Zu Hause bleiben“ fallen weg.
+    static func merge(_ text: String, items: [ThoughtItem], kidName: String?) -> [ThoughtItem] {
+        let low = RuleThoughtParser.normalizeDay(text)
+        var list = items
+        if !list.contains(where: { !$0.stops.isEmpty }) {
+            guard let trip = detect(text, kidName: kidName) else { return items }
+            // Ausflug an die Stelle des ersten Teils setzen, der einen seiner Orte nennt
+            let at = list.firstIndex { mentionsStop($0, trip) } ?? 0
+            list = list.filter { !mentionsStop($0, trip) }
+            list.insert(trip, at: min(at, list.count))
+        }
+        var out: [ThoughtItem] = []
+        var trip: ThoughtItem? = nil
+        var tripAt = 0
+        var current = 0
+        var before: [ThoughtItem] = []
+        for it in list {
+            if !it.stops.isEmpty {
+                if var t = trip {
+                    for s in it.stops where !t.stops.contains(where: { $0.place.lowercased() == s.place.lowercased() }) {
+                        t.stops.append(s)
+                    }
+                    t.withKid = t.withKid || it.withKid
+                    if t.when == nil || !(t.when ?? "").contains(":") { t.when = it.when ?? t.when }
+                    t.source += " " + it.source
+                    current = max(0, t.stops.count - 1)
+                    trip = t
+                } else {
+                    var t = it
+                    // Einkäufe, die vor dem ersten Ort genannt wurden, gehören zum ersten Halt
+                    for b in before { attach(b, to: &t, stop: 0) }
+                    out.removeAll { b in before.contains { $0.id == b.id } }
+                    before = []
+                    trip = t
+                    tripAt = out.count
+                    current = max(0, t.stops.count - 1)
+                    out.append(it)
+                }
+                continue
+            }
+            if var t = trip {
+                if isShopping(it) && sameDay(it, t) {
+                    attach(it, to: &t, stop: current)
+                    trip = t
+                    continue
+                }
+                if isFragment(it, t, kidName: kidName) { continue }
+            } else if isShopping(it) {
+                before.append(it)
+            }
+            out.append(it)
+        }
+        guard var t = trip else { return items }
+        if !t.withKid { t.withKid = kidAlong(low, kidName: kidName) }
+        if t.when == nil { t.when = RuleThoughtParser.whenLabel(low) }
+        finish(&t, text: low)
+        out[tripAt] = t
+        return out
+    }
+
+    private static func attach(_ it: ThoughtItem, to t: inout ThoughtItem, stop i: Int) {
+        guard t.stops.indices.contains(i) else { return }
+        var what = Rx.replace("\\s+(zu\\s+)?" + buyVerbs + "$", in: it.title.trimmingCharacters(in: .whitespaces))
+        what = RuleThoughtParser.cap(what.trimmingCharacters(in: .whitespaces))
+        guard !what.isEmpty else { return }
+        let key = what.lowercased().split(separator: " ").first { $0.count >= 4 }.map(String.init) ?? what.lowercased()
+        if t.stops.contains(where: { $0.todo.lowercased().contains(key) }) { return }
+        t.stops[i].todo = t.stops[i].todo.isEmpty ? what : t.stops[i].todo + ", " + what
+    }
+
+    private static func isShopping(_ it: ThoughtItem) -> Bool {
+        it.kind == .besorgung || Rx.test("\\b" + buyVerbs + "\\b|\\beinkauf", (it.title + " " + it.source).lowercased())
+    }
+
+    /// Nicht anhängen, was ausdrücklich an einem anderen Tag ist.
+    private static func sameDay(_ it: ThoughtItem, _ t: ThoughtItem) -> Bool {
+        let a = (it.when ?? "").lowercased(), b = (t.when ?? "").lowercased()
+        if a.isEmpty { return true }
+        for w in ["übermorgen", "morgen", "wochenende"] where a.contains(w) != b.contains(w) { return false }
+        return true
+    }
+
+    private static func mentionsStop(_ it: ThoughtItem, _ trip: ThoughtItem) -> Bool {
+        let hay = (it.title + " " + it.source).lowercased()
+        return trip.stops.contains { s in
+            let w = s.place.lowercased().split(separator: " ").first.map(String.init) ?? ""
+            return w.count >= 3 && hay.contains(w)
+        }
+    }
+
+    private static func isFragment(_ it: ThoughtItem, _ trip: ThoughtItem, kidName: String?) -> Bool {
         let hay = (it.title + " " + it.source).lowercased()
         if Rx.test("zu hause bleiben|daheim bleiben|mitnehmen", hay) && !trip.source.lowercased().contains("zu hause bleib") { return true }
-        for s in trip.stops {
-            let w = s.place.lowercased().split(separator: " ").first.map(String.init) ?? ""
-            if w.count >= 3 && hay.contains(w) { return true }
-            let todo = s.todo.lowercased().split(separator: " ").filter { $0.count >= 4 }
-            if let key = todo.first(where: { $0.first?.isLetter == true && !["noch", "dort", "für"].contains(String($0)) }),
-               hay.contains(key) { return true }
-        }
-        if let k = kidName?.lowercased(), !k.isEmpty, hay.contains(k), Rx.test("mit", hay), it.kind == .gedanke { return true }
+        if mentionsStop(it, trip) && it.kind != .termin { return true }
+        if let k = kidName?.lowercased(), !k.isEmpty, hay.contains(k), it.kind == .gedanke { return true }
         return false
     }
 }
