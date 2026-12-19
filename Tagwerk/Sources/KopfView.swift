@@ -231,7 +231,7 @@ struct ThoughtRow: View {
                     }
                     .buttonStyle(.plain)
                 } else {
-                    Pill(text: "Ausflug", bg: TW.orange, fg: TW.ink)
+                    Pill(text: item.withKid ? "Ausflug" : "Besorgung", bg: TW.orange, fg: TW.ink)
                 }
                 Button(action: onRemove) { Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(TW.muted) }
                     .buttonStyle(.plain).padding(.leading, 4)
@@ -246,10 +246,11 @@ struct ThoughtRow: View {
                             if !s.todo.isEmpty { Text("· \(s.todo)").font(.subheadline).foregroundStyle(TW.muted) }
                         }
                     }
-                    if item.withKid {
-                        Label("\(kidName) kommt mit", systemImage: "figure.and.child.holdinghands")
+                    Toggle(isOn: $item.withKid) {
+                        Label("Ausflug mit \(kidName)", systemImage: "figure.and.child.holdinghands")
                             .font(.caption.weight(.bold)).foregroundStyle(TW.orangeDark)
                     }
+                    .tint(TW.orange)
                 }
             }
             HStack(spacing: 6) {

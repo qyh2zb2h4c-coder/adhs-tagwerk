@@ -63,7 +63,7 @@ struct SetupExportSection: View {
         let e = store.makeSetupExport()
         var parts = ["\(e.anchors.count) Anker"]
         if !e.quotas.isEmpty || !e.bookings.isEmpty { parts.append("Schichten und Nebenjob") }
-        if !e.trips.isEmpty { parts.append(e.trips.count == 1 ? "1 Ausflug" : "\(e.trips.count) Ausflüge") }
+        if !e.trips.isEmpty { parts.append(e.trips.count == 1 ? "1 offene Besorgung oder Ausflug" : "\(e.trips.count) offene Besorgungen und Ausflüge") }
         if !e.packMemory.isEmpty { parts.append("Packlisten") }
         parts.append("Einstellungen")
         return parts.joined(separator: ", ")
@@ -87,7 +87,7 @@ struct SetupExportSection: View {
         } header: {
             Text("Umzug zu Anchor")
         } footer: {
-            Text("Enthält: \(summary). Offene Ausflüge wählst du in Anchor einzeln an oder ab. Keine anderen Aufgaben, kein Haushalt, keine Schlafdaten, kein Google-Schlüssel. Die Clocki-Anmeldung und der Napper-Kurzbefehl werden in Anchor neu eingerichtet.")
+            Text("Enthält: \(summary). Offene Besorgungen und Ausflüge wählst du in Anchor einzeln an oder ab. Keine anderen Aufgaben, kein Haushalt, keine Schlafdaten, kein Google-Schlüssel. Die Clocki-Anmeldung und der Napper-Kurzbefehl werden in Anchor neu eingerichtet.")
         }
     }
 }

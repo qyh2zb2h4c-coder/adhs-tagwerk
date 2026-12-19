@@ -47,6 +47,8 @@ extension TaskItem {
     var tripStops: [TripStop] { stops ?? [] }
     var isTrip: Bool { !(stops ?? []).isEmpty }
     var kidAlong: Bool { withKid ?? false }
+    /// Ohne Kind ist es eine Besorgung, mit Kind ein Ausflug.
+    var wayLabel: String { kidAlong ? "Ausflug" : "Besorgung" }
 }
 
 /// Ein Halt mit errechneten Zeiten.
