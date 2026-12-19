@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Einrichtung für die Übergabe an Anchor. Nur Planung und Einstellungen,
-/// keine Aufgaben außer offenen Ausflügen, kein Haushalt, keine Tageslogs, keine Schlüssel.
+/// keine Aufgaben und Ausflüge, kein Haushalt, keine Tageslogs, keine Schlüssel.
 struct SetupExport: Codable {
     var format = "tagwerk-setup"
     var version = 1
@@ -17,8 +17,6 @@ struct SetupExport: Codable {
     var packMemory: [String: [String]]
     var overrides: [String: EventOverride]
     var settings: Settings
-    /// Offene Ausflüge (z. B. IKEA und Selgros) mit Halten und Packliste
-    var trips: [TaskItem]
 }
 
 extension Store {
@@ -32,7 +30,7 @@ extension Store {
         return SetupExport(appVersion: version, exportedAt: Date(), anchors: anchors, quotas: quotas,
                            bookings: bookings, phase: phase, prepSamples: prepSamples, ratios: ratios,
                            companions: companions, packMemory: packMemory, overrides: overrides,
-                           settings: s, trips: tasks.filter { ($0.stops?.isEmpty == false) && !$0.isDone })
+                           settings: s)
     }
 
     /// Schreibt die Datei in den temporären Ordner und gibt ihren Pfad zurück.
@@ -63,7 +61,6 @@ struct SetupExportSection: View {
         let e = store.makeSetupExport()
         var parts = ["\(e.anchors.count) Anker"]
         if !e.quotas.isEmpty || !e.bookings.isEmpty { parts.append("Schichten und Nebenjob") }
-        if !e.trips.isEmpty { parts.append(e.trips.count == 1 ? "1 Ausflug" : "\(e.trips.count) Ausflüge") }
         if !e.packMemory.isEmpty { parts.append("Packlisten") }
         parts.append("Einstellungen")
         return parts.joined(separator: ", ")
@@ -87,7 +84,7 @@ struct SetupExportSection: View {
         } header: {
             Text("Umzug zu Anchor")
         } footer: {
-            Text("Enthält: \(summary). Keine anderen Aufgaben, kein Haushalt, keine Schlafdaten, kein Google-Schlüssel. Die Clocki-Anmeldung und der Napper-Kurzbefehl werden in Anchor neu eingerichtet.")
+            Text("Enthält: \(summary). Keine Aufgaben oder Ausflüge, kein Haushalt, keine Schlafdaten, kein Google-Schlüssel. Die Clocki-Anmeldung und der Napper-Kurzbefehl werden in Anchor neu eingerichtet.")
         }
     }
 }
