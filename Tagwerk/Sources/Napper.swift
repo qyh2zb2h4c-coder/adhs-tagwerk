@@ -555,8 +555,8 @@ struct NapperSetupView: View {
         ("Kurzbefehl anlegen", "Kurzbefehle öffnen › Plus › neuer Kurzbefehl. Name: „Leo für Tagwerk“."),
         ("Napper-Aktion", "Aktion „Aktueller Schlafstatus“ von Napper hinzufügen. „Beim Ausführen anzeigen“ ausschalten."),
         ("Tagwerk-Aktion", "Aktion „Leo-Status melden“ von Tagwerk darunter hinzufügen. Bei Status die Variable „Schlafstatus“ antippen und „State“ wählen. Bei Seit „Since“, bei Nächster Schlaf „Next sleep at“."),
-        ("Beim Öffnen", "Automation › Plus › App › Tagwerk › „Wird geöffnet“ › „Sofort ausführen“ › Kurzbefehl „Leo für Tagwerk“. So ist Heute immer aktuell."),
-        ("Regelmäßig", "Automation › Plus › Tageszeit › z. B. 7:00, täglich, „Sofort ausführen“, „Bei Ausführung benachrichtigen“ aus › „Leo für Tagwerk“. Für jede Uhrzeit eine eigene Automation: alle 30 Minuten reicht für den Plan, alle 15 Minuten für schnelle Aufwach-Meldungen."),
+        ("Eine Automation für alles", "Automation › Plus › App › „Wird geöffnet“. Dort Tagwerk UND deine Apps auswählen, die du oft öffnest (z. B. WhatsApp, YouTube, Twitch, Safari, Instagram). „Sofort ausführen“ an, „Bei Ausführung benachrichtigen“ aus › Kurzbefehl „Leo für Tagwerk“. Jedes Mal, wenn du eine davon öffnest, holt Tagwerk still Leos Status."),
+        ("Optional: feste Zeiten", "Wenn du länger nicht aufs Handy schaust: ein, zwei Automationen „Tageszeit“ zu Leos üblichen Aufwachzeiten reichen. Kein Muss."),
         ("Testen", "Kurzbefehl einmal antippen. Hier unten steht dann, was angekommen ist.")
     ]
 
@@ -576,7 +576,7 @@ struct NapperSetupView: View {
                     .padding(.vertical, 4)
                 }
             } footer: {
-                Text("iOS kennt kein „alle 15 Minuten“, deshalb eine Automation je Uhrzeit. Einmal angelegt, läuft alles still im Hintergrund, Napper und Tagwerk öffnen sich dabei nicht.")
+                Text("Einmal angelegt, läuft alles still im Hintergrund. Napper öffnet sich dabei nicht, und die App, die du öffnen wolltest, startet ganz normal.")
             }
             Section("Angekommen") {
                 if let f = store.leo.fetched {
