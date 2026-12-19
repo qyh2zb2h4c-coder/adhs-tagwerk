@@ -21,6 +21,7 @@ private struct Snapshot: Codable {
     var quotas: [WorkQuota]?
     var bookings: [QuotaBooking]?
     var packMemory: [String: [String]]?
+    var leo: LeoData?
 }
 
 @Observable
@@ -48,6 +49,8 @@ final class Store {
     var bookings: [QuotaBooking] = [] { didSet { save() } }
     /// Was du in „Habe ich alles?“ für einen Ort ergänzt hast
     var packMemory: [String: [String]] = [:] { didSet { save() } }
+    /// Letzter Stand aus Napper
+    var leo = LeoData() { didSet { save() } }
     /// Läuft gerade Freizeit? Dann deutlichere Erinnerungen.
     var freizeit: Freizeit? = nil { didSet { save(); if !loading { refreshNotifications() } } }
 
@@ -94,6 +97,7 @@ final class Store {
                 quotas = s.quotas ?? []
                 bookings = s.bookings ?? []
                 packMemory = s.packMemory ?? [:]
+                leo = s.leo ?? LeoData()
                 return
             }
             // Nicht lesbar: Sicherung behalten statt Daten zu verlieren
@@ -108,7 +112,7 @@ final class Store {
         let s = Snapshot(tasks: tasks, anchors: anchors, chores: chores, phase: phase, logs: logs,
                          overrides: overrides, settings: settings, prepSamples: prepSamples,
                          ratios: ratios, companions: companions, travelCache: travelCache, freizeit: freizeit, quotas: quotas, bookings: bookings,
-                         packMemory: packMemory)
+                         packMemory: packMemory, leo: leo)
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         if let data = try? enc.encode(s) {
@@ -220,6 +224,7 @@ final class Store {
             if let d = list[i].day, d < t, list[i].kind != .termin {
                 list[i].day = t
                 list[i].time = nil
+                list[i].leoTimed = nil
                 changed = true
             }
         }
@@ -583,7 +588,7 @@ final class Store {
         let isToday = day == today
         let list = tasks(on: day) + extra
         let fixed = list.filter { $0.time != nil && $0.kind != .termin && !$0.isTrip }
-        let flexible = list.filter { $0.time == nil }
+        let flexible = list.filter { $0.time == nil && $0.afterLeo != true }
         let startMin = isToday ? max(settings.dayStartHour * 60, nowMinute) : settings.dayStartHour * 60
         return DayPlanner.plan(anchors: anchors(on: day), fixed: fixed, flexible: flexible,
                                buffer: bufferFactor, prep: prepMinutes,

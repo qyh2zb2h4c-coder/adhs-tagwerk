@@ -16,6 +16,7 @@ struct TodayView: View {
                     WorkAskCard()
                     ClockiStatusLine()
                     if let reset = log.resetAt { resetBanner(reset) }
+                    LeoCard()
                     nextAnchorCard(plan)
                     KidWeatherCard()
                     freizeitCard(plan)
