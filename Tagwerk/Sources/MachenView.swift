@@ -47,7 +47,7 @@ struct MachenView: View {
     private var nextList: some View {
         let plan = store.plan(store.today)
         let planned = plan.windows.flatMap(\.tasks).compactMap { store.task($0.id) }
-        let fixed = store.tasks(on: store.today).filter { $0.time != nil && $0.kind != .termin }
+        let fixed = store.tasks(on: store.today).filter { $0.time != nil && $0.kind != .termin && !$0.isTrip }
         let rest = store.tasks(on: store.today).filter { t in t.time == nil && !planned.contains { $0.id == t.id } }
         let list = planned + fixed + rest
         return VStack(alignment: .leading, spacing: 10) {

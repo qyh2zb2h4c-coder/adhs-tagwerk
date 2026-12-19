@@ -45,7 +45,73 @@ final class TravelService: NSObject, CLLocationManagerDelegate {
                 return c
             }
         } catch {}
+        // Ortsnamen wie „IKEA Fürth“ findet die Ortssuche besser
+        if let hit = await search(address, near: nil).first {
+            let c = CLLocationCoordinate2D(latitude: hit.lat, longitude: hit.lon)
+            placeCache[key] = c
+            return c
+        }
         return nil
+    }
+
+    /// Nürnberg, falls noch keine Zuhause-Adresse eingetragen ist.
+    static let fallbackHome = CLLocationCoordinate2D(latitude: 49.4521, longitude: 11.0767)
+
+    func homeCoordinate(_ home: String?) async -> CLLocationCoordinate2D {
+        if let home, !home.trimmingCharacters(in: .whitespaces).isEmpty, let c = await coordinate(for: home) { return c }
+        return TravelService.fallbackHome
+    }
+
+    /// Orte suchen (Apple Karten), nach Entfernung sortiert.
+    func search(_ query: String, near: CLLocationCoordinate2D?, radiusKm: Double = 30, limit: Int = 8) async -> [PlaceHit] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return [] }
+        let req = MKLocalSearch.Request()
+        req.naturalLanguageQuery = q
+        req.resultTypes = [.pointOfInterest, .address]
+        if let near {
+            req.region = MKCoordinateRegion(center: near, latitudinalMeters: radiusKm * 1000, longitudinalMeters: radiusKm * 1000)
+        }
+        do {
+            let resp = try await MKLocalSearch(request: req).start()
+            var hits: [PlaceHit] = resp.mapItems.map { item in
+                let c = item.placemark.coordinate
+                var h = PlaceHit(name: item.name ?? q, address: item.placemark.title ?? "", lat: c.latitude, lon: c.longitude)
+                if let near {
+                    h.km = CLLocation(latitude: c.latitude, longitude: c.longitude)
+                        .distance(from: CLLocation(latitude: near.latitude, longitude: near.longitude)) / 1000
+                }
+                return h
+            }
+            if near != nil {
+                hits = hits.filter { ($0.km ?? 0) <= radiusKm }
+                hits.sort { ($0.km ?? 0) < ($1.km ?? 0) }
+            }
+            return Array(hits.prefix(limit))
+        } catch {
+            return []
+        }
+    }
+
+    /// Fahrzeit zwischen zwei Punkten, mit Verkehr. from = nil heißt aktueller Standort.
+    func driveMinutes(from: CLLocationCoordinate2D?, to: CLLocationCoordinate2D, departure: Date) async -> Int? {
+        let req = MKDirections.Request()
+        if let from {
+            req.source = MKMapItem(placemark: MKPlacemark(coordinate: from))
+        } else if locationAllowed {
+            req.source = MKMapItem.forCurrentLocation()
+        } else {
+            return nil
+        }
+        req.destination = MKMapItem(placemark: MKPlacemark(coordinate: to))
+        req.transportType = .automobile
+        req.departureDate = max(departure, Date())
+        do {
+            let resp = try await MKDirections(request: req).calculateETA()
+            return Int((resp.expectedTravelTime / 60).rounded(.up))
+        } catch {
+            return nil
+        }
     }
 
     /// Fahrzeit in Minuten (aufgerundet), mit Verkehr zur geplanten Abfahrt.
@@ -81,5 +147,26 @@ final class TravelService: NSObject, CLLocationManagerDelegate {
         } catch {
             return nil
         }
+    }
+}
+
+/// Ein gefundener Ort.
+struct PlaceHit: Identifiable, Hashable {
+    var id = UUID()
+    var name: String
+    var address: String
+    var lat: Double
+    var lon: Double
+    var km: Double? = nil
+
+    var distanceText: String? {
+        guard let km else { return nil }
+        return km < 1 ? "\(Int((km * 1000).rounded() / 50) * 50) m" : String(format: "%.1f km", km).replacingOccurrences(of: ".", with: ",")
+    }
+
+    var mapsURL: URL? {
+        var c = URLComponents(string: "https://maps.apple.com/")
+        c?.queryItems = [URLQueryItem(name: "q", value: name), URLQueryItem(name: "ll", value: "\(lat),\(lon)")]
+        return c?.url
     }
 }

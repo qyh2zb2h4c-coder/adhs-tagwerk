@@ -9,6 +9,9 @@ struct TaskEditSheet: View {
     @State private var dayDate: Date
     @State private var timeDate: Date
     @State private var newStep = ""
+    @State private var stops: [TripStop]
+    @State private var withKid: Bool
+    @State private var ride: KidRide
     private let isNew: Bool
 
     init(task: TaskItem) {
@@ -19,6 +22,9 @@ struct TaskEditSheet: View {
         let m = task.time ?? 15 * 60
         _timeDate = State(initialValue: Calendar.german.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: Date()) ?? Date())
         isNew = Store.shared.task(task.id) == nil
+        _stops = State(initialValue: task.stops ?? [])
+        _withKid = State(initialValue: task.withKid ?? false)
+        _ride = State(initialValue: task.kidRide ?? Store.shared.settings.kidRide ?? .wagen)
     }
 
     var body: some View {
@@ -44,6 +50,7 @@ struct TaskEditSheet: View {
                     }
                 }
                 .environment(\.locale, Locale(identifier: "de_DE"))
+                StopsEditor(stops: $stops, withKid: $withKid, ride: $ride)
                 if !t.questions.isEmpty {
                     Section("Offene Fragen") {
                         ForEach(t.questions, id: \.self) { q in Text(q).foregroundStyle(TW.orangeDark) }
@@ -103,7 +110,18 @@ struct TaskEditSheet: View {
         x.day = hasDay ? Calendar.german.startOfDay(for: dayDate) : nil
         x.time = hasDay && hasTime ? TimeFmt.minuteOfDay(timeDate) : nil
         if x.day != nil { x.parked = false; x.whenLabel = nil }
+        let clean = stops.filter { !$0.place.trimmingCharacters(in: .whitespaces).isEmpty || $0.coordinate != nil }
+        x.stops = clean.isEmpty ? nil : clean
+        x.withKid = clean.isEmpty ? nil : withKid
+        x.kidRide = withKid ? ride : nil
         if isNew { store.add(x) } else { store.update(x) }
+        if !clean.isEmpty {
+            Task { @MainActor in
+                await store.resolveStops()
+                await store.refreshTravel()
+                store.refreshNotifications()
+            }
+        }
         dismiss()
     }
 }

@@ -80,6 +80,13 @@ struct TaskItem: Codable, Identifiable, Hashable {
     var isDesk = false
     var companion: Companion? = nil
     var created = Date()
+    /// Halte eines Ausflugs, in dieser Reihenfolge. Ein Halt reicht für „Termin mit Adresse“.
+    var stops: [TripStop]? = nil
+    /// Kind kommt mit
+    var withKid: Bool? = nil
+    var kidRide: KidRide? = nil
+    /// Abgehakt in „Habe ich alles?“
+    var packed: [String]? = nil
 
     var isDone: Bool { doneAt != nil }
 }
@@ -157,6 +164,8 @@ struct DayAnchor: Identifiable, Hashable {
     var early: Int = 0
     /// Fahrzeit kommt live aus Apple Karten
     var live = false
+    /// Gehört zu einem Ausflug mit Halten
+    var tripID: UUID? = nil
 }
 
 enum AnchorStatus: String, CaseIterable, Identifiable {
@@ -299,6 +308,14 @@ struct Settings: Codable, Hashable {
     var morningReminder = true
     var eveningReminder = true
     var leaveWarnings = true
+    /// Kind für Kleidungs-Tipps und Ideen
+    var kidName: String? = nil
+    var kidBirth: Date? = nil
+    var kidRide: KidRide? = nil
+    /// Kalte Hände (z. B. Raynaud): warme Ideen zuerst, Handwärmer auf die Liste
+    var coldHands: Bool? = nil
+    /// Eigener Google-Places-Schlüssel für Öffnungszeiten (optional)
+    var googleKey: String? = nil
 }
 
 // MARK: - Zeit-Helfer

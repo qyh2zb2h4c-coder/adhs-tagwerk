@@ -66,6 +66,27 @@ struct AufbruchView: View {
         }
         .card(TW.ink2, padding: 18)
 
+        if let t = store.trip(a.tripID) {
+            NavigationLink { PackListView(taskID: t.id) } label: {
+                Label("Habe ich alles?", systemImage: "checklist")
+                    .font(.body.weight(.heavy)).foregroundStyle(TW.ink)
+                    .frame(maxWidth: .infinity).padding(.vertical, 14)
+                    .background(TW.orange, in: RoundedRectangle(cornerRadius: 16))
+            }
+            .buttonStyle(.plain)
+            if t.kidAlong, let p = store.tripPlan(t) {
+                NavigationLink { KidWearView(day: t.day, from: p.leaveHome, to: p.homeAt, place: t.title) } label: {
+                    Label("\(store.settings.kidName?.isEmpty == false ? store.settings.kidName! : "Kind") anziehen", systemImage: "tshirt.fill")
+                        .font(.subheadline.weight(.bold)).foregroundStyle(TW.ink)
+                        .frame(maxWidth: .infinity).padding(.vertical, 12)
+                        .background(TW.card, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+            }
+            SectionTitle(text: "Der Ausflug")
+            TripStopsCard(task: t)
+        }
+
         SectionTitle(text: "Rückwärts gerechnet")
         VStack(spacing: 0) {
             row(away, store.words.stop, "jetzt aufhören")
