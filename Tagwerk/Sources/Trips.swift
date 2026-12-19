@@ -30,7 +30,7 @@ struct TripStop: Codable, Identifiable, Hashable {
     var resolvedFor: String? = nil
     /// So lange bleibst du dort
     var minutes: Int = 30
-    /// Was du dort erledigst, z. B. „2 Eulen für Leo“
+    /// Was du dort erledigst, z. B. „Windeln kaufen“
     var todo: String = ""
 
     var coordinate: CLLocationCoordinate2D? {

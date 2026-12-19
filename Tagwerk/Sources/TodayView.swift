@@ -357,7 +357,7 @@ struct TimelineRowView: View {
     }
 }
 
-/// Wetter und Kind: „Leo anziehen“ und „Ideen“.
+/// Wetter und Kind: „Kind anziehen“ und „Ideen“.
 struct KidWeatherCard: View {
     @Environment(Store.self) private var store
     @State private var weather = WeatherService.shared

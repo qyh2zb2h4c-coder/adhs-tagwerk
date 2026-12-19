@@ -50,7 +50,12 @@ enum ClockiScript {
     })();
     """
 
-    static var defaultURL: String { "https://clocki.warnatsystems.com" }
+    /// Keine fest eingebaute Adresse: Du trägst deine Clocki-Adresse unter Ich › Schichten ein.
+    static var defaultURL: String { "" }
+    static func url(_ s: String?) -> URL? {
+        guard let s = s?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
+        return URL(string: s.hasPrefix("http") ? s : "https://" + s)
+    }
 }
 
 struct ClockiRow: Decodable {
@@ -72,7 +77,10 @@ final class ClockiSync: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         let store = Store.shared
         guard store.settings.clockiEnabled == true, !running else { return }
         if let last = store.settings.clockiLastSync, Date().timeIntervalSince(last) < 30 * 60, store.settings.clockiStatus == "ok" { return }
-        guard let url = URL(string: store.settings.clockiURL ?? ClockiScript.defaultURL) else { return }
+        guard let url = ClockiScript.url(store.settings.clockiURL) else {
+            store.settings.clockiStatus = "nourl"
+            return
+        }
         running = true
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .default()
@@ -162,7 +170,14 @@ struct ClockiLoginView: View {
 
     var body: some View {
         NavigationStack {
-            ClockiWeb(url: URL(string: store.settings.clockiURL ?? ClockiScript.defaultURL)!)
+            Group {
+                if let url = ClockiScript.url(store.settings.clockiURL) {
+                    ClockiWeb(url: url)
+                } else {
+                    Text("Trag zuerst unter Ich › Schichten deine Clocki-Adresse ein.")
+                        .padding()
+                }
+            }
                 .ignoresSafeArea(edges: .bottom)
                 .navigationTitle("Bei Clocki anmelden")
                 .navigationBarTitleDisplayMode(.inline)

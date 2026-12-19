@@ -170,13 +170,11 @@ struct WorkEditor: View {
                     }
                     Button("Neu anmelden") { showClocki = true }
                     Button("Clocki trennen", role: .destructive) { store.settings.clockiEnabled = false }
-                    TextField("Clocki-Adresse", text: Binding(
-                        get: { store.settings.clockiURL ?? ClockiScript.defaultURL },
-                        set: { store.settings.clockiURL = $0.isEmpty ? nil : $0 }))
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                        .font(.caption)
+                    clockiAddress
                 } else {
+                    clockiAddress
                     Button("Mit Clocki verbinden") { showClocki = true }
+                        .disabled(ClockiScript.url(store.settings.clockiURL) == nil)
                 }
             } header: {
                 Text("Nebenjob-Schichten aus Clocki")
@@ -189,12 +187,21 @@ struct WorkEditor: View {
         .sheet(isPresented: $showClocki) { ClockiLoginView() }
     }
 
+    private var clockiAddress: some View {
+        TextField("Clocki-Adresse, z. B. clocki.firma.de", text: Binding(
+            get: { store.settings.clockiURL ?? ClockiScript.defaultURL },
+            set: { store.settings.clockiURL = $0.isEmpty ? nil : $0 }))
+            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+            .font(.caption)
+    }
+
     private var clockiStatus: String {
         let when = store.settings.clockiLastSync.map { "\(TimeFmt.weekdayShort($0)) \(TimeFmt.hm(TimeFmt.minuteOfDay($0)))" } ?? "noch nie"
         switch store.settings.clockiStatus {
         case "ok": return "abgeglichen \(when)"
         case "nologin": return "für automatische Schichten einmal einloggen"
         case "error": return "Clocki gerade nicht erreichbar"
+        case "nourl": return "Clocki-Adresse fehlt"
         default: return "noch nicht abgeglichen"
         }
     }
@@ -276,6 +283,7 @@ struct ClockiStatusLine: View {
                 case "ok": return "Nebenjob-Schichten aus Clocki · \(when) Uhr"
                 case "nologin": return "Für automatische Schichten einmal in Clocki einloggen (Ich › Schichten)"
                 case "error": return "Clocki gerade nicht erreichbar"
+                case "nourl": return "Clocki-Adresse unter Ich › Schichten eintragen"
                 default: return "Clocki wird abgeglichen …"
                 }
             }()

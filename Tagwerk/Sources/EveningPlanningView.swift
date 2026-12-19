@@ -5,7 +5,7 @@ struct EveningPlanningView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var picks: Set<UUID> = []
     @State private var newTitle = ""
-    @State private var rampe = "Krippentasche packen und an die Tür stellen. Schlüssel und Autoschlüssel dazu."
+    @State private var rampe = "Tasche packen und an die Tür stellen. Schlüssel dazu."
     @State private var rampeDone = false
     @State private var editing: CalItem? = nil
     @State private var loaded = false

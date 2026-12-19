@@ -50,7 +50,7 @@ enum KidWear {
     }
 }
 
-/// „Leo anziehen“: Wetter für ein Zeitfenster und was das Kind anziehen sollte.
+/// „Kind anziehen“: Wetter für ein Zeitfenster und was das Kind anziehen sollte.
 struct KidWearView: View {
     @Environment(Store.self) private var store
     /// Tag und Zeitfenster (Minuten des Tages). nil = jetzt bis in zwei Stunden.

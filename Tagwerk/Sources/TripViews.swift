@@ -33,7 +33,7 @@ struct StopsEditor: View {
                         Text("Adresse sucht Tagwerk beim Sichern in Apple Karten, oder tippe auf die Lupe.")
                             .font(.caption).foregroundStyle(TW.muted)
                     }
-                    TextField("Was dort? z. B. 2 Eulen für Leo", text: $s.todo).font(.subheadline)
+                    TextField("Was dort? z. B. Windeln kaufen", text: $s.todo).font(.subheadline)
                     Stepper("Dort etwa \(s.minutes) Min", value: $s.minutes, in: 5...480, step: 5).font(.subheadline)
                 }
                 .padding(.vertical, 4)
