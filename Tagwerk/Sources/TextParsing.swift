@@ -335,7 +335,7 @@ enum RuleTripParser {
     }
 
     /// Fasst alles zu EINEM Ausflug zusammen: mehrere erkannte Ausflüge werden Halte eines Ausflugs,
-    /// Einkäufe hängen am Halt davor, Einzelteile wie „mit Leo“ oder „Zu Hause bleiben“ fallen weg.
+    /// Einkäufe hängen am Halt davor, Einzelteile wie „mit Kind“ oder „Zu Hause bleiben“ fallen weg.
     static func merge(_ text: String, items: [ThoughtItem], kidName: String?) -> [ThoughtItem] {
         let low = RuleThoughtParser.normalizeDay(text)
         var list = items

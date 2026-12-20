@@ -121,10 +121,7 @@ final class Store {
     }
 
     private func seed() {
-        let wk = [2, 3, 4, 5, 6]
         anchors = [
-            AnchorTemplate(title: "Bringen Krippe", minute: 7 * 60 + 45, weekdays: wk, travel: 15, duration: 15),
-            AnchorTemplate(title: "Abholen Krippe", minute: 11 * 60, weekdays: wk, travel: 15, duration: 15, onlyInPhase: true),
             AnchorTemplate(title: "Mittagessen", minute: 12 * 60, weekdays: [1, 2, 3, 4, 5, 6, 7], travel: 0, duration: 45),
             AnchorTemplate(title: "Abendessen", minute: 17 * 60 + 30, weekdays: [1, 2, 3, 4, 5, 6, 7], travel: 0, duration: 45)
         ]
@@ -150,14 +147,7 @@ final class Store {
                 Step(title: "Bettwäsche abziehen"), Step(title: "Neue Bettwäsche holen"), Step(title: "Bezüge aufziehen"),
                 Step(title: "Laken spannen"), Step(title: "Alte Wäsche in die Maschine")])
         ]
-        let cal = Calendar.german
-        let start = cal.date(byAdding: .day, value: -3, to: cal.startOfDay(for: Date())) ?? Date()
-        let end = cal.date(byAdding: .day, value: 13, to: start) ?? Date()
-        phase = Phase(title: "Eingewöhnung Krippe", start: start, end: end, miniRoutines: [
-            MiniRoutine(name: "Morgen-Mini", steps: ["Zähne", "Anziehen", "Krippentasche"]),
-            MiniRoutine(name: "Haushalt-Mini", steps: ["Spülmaschine", "Eine Fläche frei"]),
-            MiniRoutine(name: "Abend-Mini", steps: ["Tasche an die Tür", "Handy laden"])
-        ], weeklyGoal: 10)
+        phase = nil
     }
 
     var isOff: Bool { isOff(on: today) }
@@ -729,6 +719,8 @@ final class Store {
         }
         Notify.cancel(leaveIDs)
         leaveIDs = []
+        // Nach einem Neustart kennt die App alte Hinweise nicht mehr: alle übrigen „leave-“ am Ende abräumen
+        defer { Notify.cancelStale(prefix: "leave-", keep: Set(leaveIDs)) }
         guard settings.leaveWarnings else { return }
         for day in [today, tomorrow] {
             let nextFree = day == today && activeFreizeit != nil

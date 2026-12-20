@@ -83,7 +83,7 @@ struct AufbruchView: View {
                 }
                 .buttonStyle(.plain)
             }
-            SectionTitle(text: "Der Ausflug")
+            SectionTitle(text: t.kidAlong ? "Der Ausflug" : "Die Besorgung")
             TripStopsCard(task: t)
         }
 

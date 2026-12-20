@@ -42,4 +42,15 @@ enum Notify {
             UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
         }
     }
+
+    /// Entfernt geplante Mitteilungen mit diesem Präfix, die nicht mehr gebraucht werden.
+    /// Wirkt auch für Hinweise, die vor einem Neustart der App geplant wurden.
+    static func cancelStale(prefix: String, keep: Set<String>) {
+        center.getPendingNotificationRequests { reqs in
+            let ids = reqs.map(\.identifier).filter { $0.hasPrefix(prefix) && !keep.contains($0) }
+            if !ids.isEmpty {
+                UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
+            }
+        }
+    }
 }

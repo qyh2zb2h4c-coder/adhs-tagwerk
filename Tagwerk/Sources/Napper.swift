@@ -5,7 +5,7 @@ import UserNotifications
 
 // MARK: - Daten
 
-/// Ein Schlaf von Leo, so wie Tagwerk ihn aus Napper mitbekommen hat.
+/// Ein Schlaf von Kind, so wie Tagwerk ihn aus Napper mitbekommen hat.
 struct LeoSleep: Codable, Hashable {
     var start: Date
     var end: Date? = nil
@@ -44,8 +44,8 @@ enum NapperAlert: String, Codable, CaseIterable, Identifiable {
 /// Wird vom Kurzbefehl aufgerufen: Napper „Aktueller Schlafstatus“ → diese Aktion.
 /// Läuft im Hintergrund, Tagwerk öffnet sich dabei nicht.
 struct LeoStatusIntent: AppIntent {
-    static var title: LocalizedStringResource = "Leo-Status melden"
-    static var description = IntentDescription("Gibt Tagwerk den aktuellen Schlafstatus aus Napper. Tagwerk erkennt daraus, wann Leo aufwacht, und plant den Tag danach.")
+    static var title: LocalizedStringResource = "Schlafstatus melden"
+    static var description = IntentDescription("Gibt Tagwerk den aktuellen Schlafstatus aus Napper. Tagwerk erkennt daraus, wann dein Kind aufwacht, und plant den Tag danach.")
     static var openAppWhenRun = false
 
     @Parameter(title: "Status", description: "Napper › Schlafstatus › State")
@@ -61,7 +61,7 @@ struct LeoStatusIntent: AppIntent {
     var nextInfo: String?
 
     static var parameterSummary: some ParameterSummary {
-        Summary("Leo-Status \(\.$state) seit \(\.$since) melden") {
+        Summary("Schlafstatus \(\.$state) seit \(\.$since) melden") {
             \.$nextSleep
             \.$nextInfo
         }
@@ -78,7 +78,7 @@ struct LeoStatusIntent: AppIntent {
 
 extension Store {
     var napperOn: Bool { settings.napperOn ?? false }
-    var kidLabel: String { (settings.kidName?.isEmpty == false) ? settings.kidName! : "Leo" }
+    var kidLabel: String { (settings.kidName?.isEmpty == false) ? settings.kidName! : "Baby" }
 
     static func isAsleep(_ raw: String) -> Bool {
         // Groß/klein und Umlaute egal: „Schläft“, „Schläfchen“, „Nickerchen“, „Napping“ …
@@ -142,7 +142,7 @@ extension Store {
         if woke && !already && napperOn { leoWoke() }
     }
 
-    /// Termine, die auf Leos Aufwachen warten und noch keine Uhrzeit haben
+    /// Termine, die auf Kindes Aufwachen warten und noch keine Uhrzeit haben
     var waitingForLeo: [TaskItem] {
         tasks.filter { $0.afterLeo == true && $0.leoTimed != true && !$0.isDone && $0.day == today }
     }
@@ -230,7 +230,7 @@ extension Store {
         return nil
     }
 
-    /// Geplante Länge des nächsten Schlafs: von Napper, sonst aus Leos letzten Tagen
+    /// Geplante Länge des nächsten Schlafs: von Napper, sonst aus Kindes letzten Tagen
     var nextNapMinutes: Int { leo.nextPlanMinutes ?? typicalNapMinutes }
 
     /// Übliche Länge eines Tagschlafs aus den letzten zwei Wochen, sonst 90 Minuten
@@ -284,7 +284,7 @@ extension Store {
         return s.addingTimeInterval(Double(typicalNapMinutes) * 60)
     }
 
-    /// Schläft Leo deutlich länger als sonst, während ein Termin wartet?
+    /// Schläft Kind deutlich länger als sonst, während ein Termin wartet?
     var leoSleepsLong: Bool {
         guard napperOn, let w = leoExpectedWake, !waitingForLeo.isEmpty else { return false }
         return now > w.addingTimeInterval(20 * 60)
@@ -308,7 +308,7 @@ extension Notify {
     }
 }
 
-// MARK: - Heute: Leo-Karte
+// MARK: - Heute: Kind-Karte
 
 struct LeoCard: View {
     @Environment(Store.self) private var store
@@ -445,7 +445,7 @@ struct LeoCard: View {
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(TW.orange, lineWidth: 2))
     }
 
-    /// Ruhige Aufgaben, die in Leos Schlaf passen
+    /// Ruhige Aufgaben, die in Kindes Schlaf passen
     @ViewBuilder private var sleepIdeas: some View {
         let left: Int = {
             guard let w = store.leoExpectedWake else { return 45 }
@@ -694,11 +694,11 @@ struct NapperSetupView: View {
     @Environment(Store.self) private var store
 
     private let steps: [(String, String)] = [
-        ("Kurzbefehl anlegen", "Kurzbefehle öffnen › Plus › neuer Kurzbefehl. Name: „Leo für Tagwerk“."),
+        ("Kurzbefehl anlegen", "Kurzbefehle öffnen › Plus › neuer Kurzbefehl. Name: „Schlaf für Tagwerk“."),
         ("Napper-Aktion", "Aktion „Aktueller Schlafstatus“ von Napper hinzufügen. „Beim Ausführen anzeigen“ ausschalten."),
-        ("Tagwerk-Aktion", "Aktion „Leo-Status melden“ von Tagwerk darunter hinzufügen. Bei Status die Variable „Schlafstatus“ antippen und „State“ wählen. Bei Seit „Since“, bei Nächster Schlaf „Next sleep at“. Über den Pfeil › bei Nächster Schlaf (Details) „Next sleep“."),
-        ("Eine Automation für alles", "Automation › Plus › App › „Wird geöffnet“. Dort Tagwerk UND deine Apps auswählen, die du oft öffnest (z. B. WhatsApp, YouTube, Twitch, Safari, Instagram). „Sofort ausführen“ an, „Bei Ausführung benachrichtigen“ aus › Kurzbefehl „Leo für Tagwerk“. Jedes Mal, wenn du eine davon öffnest, holt Tagwerk still Leos Status."),
-        ("Optional: feste Zeiten", "Wenn du länger nicht aufs Handy schaust: ein, zwei Automationen „Tageszeit“ zu Leos üblichen Aufwachzeiten reichen. Kein Muss."),
+        ("Tagwerk-Aktion", "Aktion „Schlafstatus melden“ von Tagwerk darunter hinzufügen. Bei Status die Variable „Schlafstatus“ antippen und „State“ wählen. Bei Seit „Since“, bei Nächster Schlaf „Next sleep at“. Über den Pfeil › bei Nächster Schlaf (Details) „Next sleep“."),
+        ("Eine Automation für alles", "Automation › Plus › App › „Wird geöffnet“. Dort Tagwerk UND deine Apps auswählen, die du oft öffnest (z. B. WhatsApp, YouTube, Twitch, Safari, Instagram). „Sofort ausführen“ an, „Bei Ausführung benachrichtigen“ aus › Kurzbefehl „Schlaf für Tagwerk“. Jedes Mal, wenn du eine davon öffnest, holt Tagwerk still den Schlafstatus."),
+        ("Optional: feste Zeiten", "Wenn du länger nicht aufs Handy schaust: ein, zwei Automationen „Tageszeit“ zu den üblichen Aufwachzeiten reichen. Kein Muss."),
         ("Testen", "Kurzbefehl einmal antippen. Hier unten steht dann, was angekommen ist.")
     ]
 

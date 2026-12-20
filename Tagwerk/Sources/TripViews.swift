@@ -33,7 +33,7 @@ struct StopsEditor: View {
                         Text("Adresse sucht Tagwerk beim Sichern in Apple Karten, oder tippe auf die Lupe.")
                             .font(.caption).foregroundStyle(TW.muted)
                     }
-                    TextField("Was dort? z. B. 2 Eulen für Leo", text: $s.todo).font(.subheadline)
+                    TextField("Was dort? z. B. Windeln kaufen", text: $s.todo).font(.subheadline)
                     Stepper("Dort etwa \(s.minutes) Min", value: $s.minutes, in: 5...480, step: 5).font(.subheadline)
                 }
                 .padding(.vertical, 4)
@@ -47,7 +47,7 @@ struct StopsEditor: View {
             }
             if !stops.isEmpty {
                 Toggle(isOn: $withKid) {
-                    Label("\(kidName) kommt mit", systemImage: "figure.and.child.holdinghands")
+                    Label("Ausflug mit \(kidName)", systemImage: "figure.and.child.holdinghands")
                 }
                 .tint(TW.orange)
                 if withKid {
@@ -61,7 +61,7 @@ struct StopsEditor: View {
             Text(stops.count > 1 ? "Wo? Halte in dieser Reihenfolge" : "Wo?")
         } footer: {
             Text(stops.isEmpty
-                 ? "Mit Adresse rechnet Tagwerk die Fahrzeit mit Verkehr und sagt dir, wann du los musst. Mehrere Halte werden ein Ausflug."
+                 ? "Mit Adresse rechnet Tagwerk die Fahrzeit mit Verkehr und sagt dir, wann du los musst. Mehrere Halte werden eine Runde. Ohne Kind ist es eine Besorgung, mit Schalter „Ausflug mit \(kidName)“ ein Ausflug."
                  : "Die Uhrzeit oben ist die Ankunft beim ersten Halt. Tagwerk rechnet Abfahrt, Fahrten zwischen den Halten und die Rückkehr aus." + (withKid ? " Mit \(kidName) plant Tagwerk 10 Min Puffer je Halt ein." : ""))
         }
         .sheet(item: Binding(get: { searchFor.map { IDBox(id: $0) } }, set: { searchFor = $0?.id })) { box in
@@ -282,7 +282,7 @@ struct PackListView: View {
             .navigationBarTitleDisplayMode(.inline)
             .task { await weather.refresh() }
         } else {
-            Text("Ausflug nicht gefunden.").padding()
+            Text("Eintrag nicht gefunden.").padding()
         }
     }
 

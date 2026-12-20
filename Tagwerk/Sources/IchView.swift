@@ -70,7 +70,7 @@ struct IchView: View {
                     }
                 }
                 Section {
-                    TextField("Name, z. B. Leo", text: Binding(
+                    TextField("Name des Kindes", text: Binding(
                         get: { store.settings.kidName ?? "" },
                         set: { store.settings.kidName = $0.isEmpty ? nil : $0 }))
                     DatePicker("Geburtsdatum", selection: Binding(
@@ -156,6 +156,7 @@ struct IchView: View {
                     Button("Gemessene Anziehzeiten zurücksetzen (\(store.prepSamples.count))") { store.prepSamples = [] }
                     Button("Schätz-Puffer zurücksetzen (\(store.ratios.count))") { store.ratios = [] }
                 }
+                SetupExportSection()
             }
             .navigationTitle("Ich")
             .onChange(of: store.settings) { _, _ in store.refreshNotifications() }
