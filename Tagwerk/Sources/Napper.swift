@@ -81,9 +81,11 @@ extension Store {
     var kidLabel: String { (settings.kidName?.isEmpty == false) ? settings.kidName! : "Leo" }
 
     static func isAsleep(_ raw: String) -> Bool {
-        let s = raw.lowercased()
+        // Groß/klein und Umlaute egal: „Schläft“, „Schläfchen“, „Nickerchen“, „Napping“ …
+        let s = raw.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "de_DE"))
         if s.contains("wach") || s.contains("awake") { return false }
-        return s.contains("schläft") || s.contains("schlaf") || s.contains("sleep")
+        let sleepWords = ["schlaf", "sleep", "nap", "nicker", "ruht"]
+        return sleepWords.contains { s.contains($0) }
     }
 
     /// Nimmt einen neuen Stand aus Napper entgegen und erkennt Schläft → Wach.
