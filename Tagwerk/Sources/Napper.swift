@@ -5,7 +5,7 @@ import UserNotifications
 
 // MARK: - Daten
 
-/// Ein Schlaf von Leo, so wie Tagwerk ihn aus Napper mitbekommen hat.
+/// Ein Schlaf von Kind, so wie Tagwerk ihn aus Napper mitbekommen hat.
 struct LeoSleep: Codable, Hashable {
     var start: Date
     var end: Date? = nil
@@ -21,6 +21,10 @@ struct LeoData: Codable, Hashable {
     /// „Since“ des Aufwachens, für das schon gemeldet wurde
     var notifiedSince: Date? = nil
     var sleeps: [LeoSleep]? = nil
+    /// Napper „Next sleep“ als Text, so wie es ankommt
+    var nextInfo: String? = nil
+    /// Geplante Dauer des nächsten Schlafs, falls Napper sie liefert
+    var nextPlanMinutes: Int? = nil
 }
 
 enum NapperAlert: String, Codable, CaseIterable, Identifiable {
@@ -40,8 +44,8 @@ enum NapperAlert: String, Codable, CaseIterable, Identifiable {
 /// Wird vom Kurzbefehl aufgerufen: Napper „Aktueller Schlafstatus“ → diese Aktion.
 /// Läuft im Hintergrund, Tagwerk öffnet sich dabei nicht.
 struct LeoStatusIntent: AppIntent {
-    static var title: LocalizedStringResource = "Leo-Status melden"
-    static var description = IntentDescription("Gibt Tagwerk den aktuellen Schlafstatus aus Napper. Tagwerk erkennt daraus, wann Leo aufwacht, und plant den Tag danach.")
+    static var title: LocalizedStringResource = "Schlafstatus melden"
+    static var description = IntentDescription("Gibt Tagwerk den aktuellen Schlafstatus aus Napper. Tagwerk erkennt daraus, wann dein Kind aufwacht, und plant den Tag danach.")
     static var openAppWhenRun = false
 
     @Parameter(title: "Status", description: "Napper › Schlafstatus › State")
@@ -53,15 +57,19 @@ struct LeoStatusIntent: AppIntent {
     @Parameter(title: "Nächster Schlaf", description: "Napper › Schlafstatus › Next sleep at")
     var nextSleep: Date?
 
+    @Parameter(title: "Nächster Schlaf (Details)", description: "Napper › Schlafstatus › Next sleep")
+    var nextInfo: String?
+
     static var parameterSummary: some ParameterSummary {
-        Summary("Leo-Status \(\.$state) seit \(\.$since) melden") {
+        Summary("Schlafstatus \(\.$state) seit \(\.$since) melden") {
             \.$nextSleep
+            \.$nextInfo
         }
     }
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        Store.shared.reportLeo(state: state, since: since, next: nextSleep)
+        Store.shared.reportLeo(state: state, since: since, next: nextSleep, nextInfo: nextInfo)
         return .result()
     }
 }
@@ -70,16 +78,18 @@ struct LeoStatusIntent: AppIntent {
 
 extension Store {
     var napperOn: Bool { settings.napperOn ?? false }
-    var kidLabel: String { (settings.kidName?.isEmpty == false) ? settings.kidName! : "Leo" }
+    var kidLabel: String { (settings.kidName?.isEmpty == false) ? settings.kidName! : "Baby" }
 
     static func isAsleep(_ raw: String) -> Bool {
-        let s = raw.lowercased()
+        // Groß/klein und Umlaute egal: „Schläft“, „Schläfchen“, „Nickerchen“, „Napping“ …
+        let s = raw.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "de_DE"))
         if s.contains("wach") || s.contains("awake") { return false }
-        return s.contains("schläft") || s.contains("schlaf") || s.contains("sleep")
+        let sleepWords = ["schlaf", "sleep", "nap", "nicker", "ruht"]
+        return sleepWords.contains { s.contains($0) }
     }
 
     /// Nimmt einen neuen Stand aus Napper entgegen und erkennt Schläft → Wach.
-    func reportLeo(state raw: String, since rawSince: Date?, next: Date?) {
+    func reportLeo(state raw: String, since rawSince: Date?, next: Date?, nextInfo: String? = nil) {
         let nowDate = Date()
         now = nowDate
         let asleep = Store.isAsleep(raw)
@@ -125,12 +135,14 @@ extension Store {
         d.nextSleep = next
         d.fetched = nowDate
         d.sleeps = sleeps
+        d.nextInfo = nextInfo
+        d.nextPlanMinutes = nextInfo.flatMap { Store.planMinutes($0, start: next) }
         if woke && !already && napperOn { d.notifiedSince = key }
         leo = d
         if woke && !already && napperOn { leoWoke() }
     }
 
-    /// Termine, die auf Leos Aufwachen warten und noch keine Uhrzeit haben
+    /// Termine, die auf Kindes Aufwachen warten und noch keine Uhrzeit haben
     var waitingForLeo: [TaskItem] {
         tasks.filter { $0.afterLeo == true && $0.leoTimed != true && !$0.isDone && $0.day == today }
     }
@@ -185,6 +197,42 @@ extension Store {
         Notify.now(id: "leo-wake", title: "\(kidLabel) ist wach!", body: body)
     }
 
+    /// Liest eine Dauer („1 Std 30 Min“, „90 min“, „1h 30m“) oder ein Ende („7:43 – 9:13“) aus Nappers Text
+    static func planMinutes(_ text: String, start: Date?) -> Int? {
+        let t = text.lowercased()
+        func num(_ pattern: String) -> Int? {
+            guard let r = try? NSRegularExpression(pattern: pattern),
+                  let m = r.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)),
+                  let g = Range(m.range(at: 1), in: t) else { return nil }
+            return Int(t[g])
+        }
+        let h = num(#"(\d+)\s*(?:std|stunde|stunden|h\b|hr|hour)"#)
+        let mi = num(#"(\d+)\s*(?:min|minute|minuten|m\b)"#)
+        if h != nil || mi != nil {
+            let total = (h ?? 0) * 60 + (mi ?? 0)
+            return (10...300).contains(total) ? total : nil
+        }
+        // Zwei Uhrzeiten: Beginn und Ende
+        if let r = try? NSRegularExpression(pattern: #"(\d{1,2}):(\d{2})"#) {
+            let ms = r.matches(in: t, range: NSRange(t.startIndex..., in: t))
+            if ms.count >= 2 {
+                func minute(_ m: NSTextCheckingResult) -> Int? {
+                    guard let a = Range(m.range(at: 1), in: t), let b = Range(m.range(at: 2), in: t),
+                          let hh = Int(t[a]), let mm = Int(t[b]) else { return nil }
+                    return hh * 60 + mm
+                }
+                if let a = minute(ms[0]), let b = minute(ms[1]) {
+                    let d = (b - a + 1440) % 1440
+                    return (10...300).contains(d) ? d : nil
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Geplante Länge des nächsten Schlafs: von Napper, sonst aus Kindes letzten Tagen
+    var nextNapMinutes: Int { leo.nextPlanMinutes ?? typicalNapMinutes }
+
     /// Übliche Länge eines Tagschlafs aus den letzten zwei Wochen, sonst 90 Minuten
     var typicalNapMinutes: Int {
         let cal = Calendar.german
@@ -200,13 +248,43 @@ extension Store {
         return lens[lens.count / 2]
     }
 
-    /// Voraussichtliches Aufwachen, wenn Leo gerade tagsüber schläft
+    /// Schlaf, der abends oder nachts beginnt, ist Nachtschlaf
+    static func isNight(_ start: Date) -> Bool {
+        let h = Calendar.german.component(.hour, from: start)
+        return h >= 18 || h < 4
+    }
+
+    var leoNightSleep: Bool {
+        guard leo.asleep == true, let s = leo.since else { return false }
+        return Store.isNight(s)
+    }
+
+    /// Übliche Aufwachzeit am Morgen (Minute des Tages) aus den letzten zwei Wochen, nil ohne Daten
+    var typicalMorningWake: Int? {
+        let from = now.addingTimeInterval(-14 * 86400)
+        let ends = (leo.sleeps ?? []).compactMap { s -> Int? in
+            guard let e = s.end, s.start > from, Store.isNight(s.start) else { return nil }
+            let m = TimeFmt.minuteOfDay(e)
+            return (4 * 60...10 * 60).contains(m) ? m : nil
+        }.sorted()
+        guard !ends.isEmpty else { return nil }
+        return ends[ends.count / 2]
+    }
+
+    /// Voraussichtliches Aufwachen, tagsüber und nachts
     var leoExpectedWake: Date? {
         guard leo.asleep == true, let s = leo.since else { return nil }
+        if Store.isNight(s) {
+            let m = typicalMorningWake ?? (6 * 60 + 30)
+            let cal = Calendar.german
+            var day = cal.startOfDay(for: s)
+            if cal.component(.hour, from: s) >= 18 { day = cal.date(byAdding: .day, value: 1, to: day) ?? day }
+            return cal.date(byAdding: .minute, value: m, to: day)
+        }
         return s.addingTimeInterval(Double(typicalNapMinutes) * 60)
     }
 
-    /// Schläft Leo deutlich länger als sonst, während ein Termin wartet?
+    /// Schläft Kind deutlich länger als sonst, während ein Termin wartet?
     var leoSleepsLong: Bool {
         guard napperOn, let w = leoExpectedWake, !waitingForLeo.isEmpty else { return false }
         return now > w.addingTimeInterval(20 * 60)
@@ -230,7 +308,7 @@ extension Notify {
     }
 }
 
-// MARK: - Heute: Leo-Karte
+// MARK: - Heute: Kind-Karte
 
 struct LeoCard: View {
     @Environment(Store.self) private var store
@@ -245,7 +323,7 @@ struct LeoCard: View {
                     statusCard
                     if store.leoSleepsLong && !hideLong { longCard }
                     ForEach(store.waitingForLeo) { t in waitingCard(t) }
-                    if store.leo.asleep == true { sleepIdeas }
+                    if store.leo.asleep == true && !store.leoNightSleep { sleepIdeas }
                 }
             }
         }
@@ -275,10 +353,15 @@ struct LeoCard: View {
         let sub: String
         if asleep {
             title = "\(name) schläft" + (l.since.map { " seit \(TimeFmt.hm(TimeFmt.minuteOfDay($0)))" } ?? "")
-            if let w = store.leoExpectedWake, Calendar.german.component(.hour, from: l.since ?? store.now) < 18 {
-                sub = store.now > w ? "schläft länger als sonst" : "wach ca. ab \(TimeFmt.hm(TimeFmt.minuteOfDay(w))) · aus den letzten Tagen"
+            if let w = store.leoExpectedWake {
+                let at = TimeFmt.hm(TimeFmt.minuteOfDay(w))
+                if store.leoNightSleep {
+                    sub = "Nachtschlaf · wach ca. \(at)" + (store.typicalMorningWake == nil ? " (geschätzt)" : " · aus den letzten Tagen")
+                } else {
+                    sub = store.now > w ? "schläft länger als sonst" : "wach ca. ab \(at) · aus den letzten Tagen"
+                }
             } else {
-                sub = "Nachtschlaf"
+                sub = "schläft"
             }
         } else {
             title = "\(name) ist wach" + (l.since.map { " seit \(TimeFmt.hm(TimeFmt.minuteOfDay($0)))" } ?? "")
@@ -299,6 +382,7 @@ struct LeoCard: View {
                     Text(sub).font(.subheadline).foregroundStyle(TW.muted)
                 }
             }
+            LeoStats()
             LeoStrip()
             HStack(spacing: 6) {
                 Circle().fill(store.leoIsStale ? TW.orange : Color.green).frame(width: 8, height: 8)
@@ -361,7 +445,7 @@ struct LeoCard: View {
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(TW.orange, lineWidth: 2))
     }
 
-    /// Ruhige Aufgaben, die in Leos Schlaf passen
+    /// Ruhige Aufgaben, die in Kindes Schlaf passen
     @ViewBuilder private var sleepIdeas: some View {
         let left: Int = {
             guard let w = store.leoExpectedWake else { return 45 }
@@ -395,6 +479,64 @@ struct LeoCard: View {
                 .card()
             }
         }
+    }
+}
+
+/// Drei Zahlen: aktuelle Dauer, Wachphase, nächster Schlaf
+struct LeoStats: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        let l = store.leo
+        let now = store.now
+        let asleep = l.asleep == true
+        let mins: (Date) -> Int = { max(0, Int(now.timeIntervalSince($0) / 60)) }
+        let current = l.since.map { TimeFmt.duration(mins($0)) } ?? "–"
+        let next = l.nextSleep.flatMap { $0 > now ? $0 : nil }
+        // Wachphase
+        let wakeValue: String
+        let wakeSub: String
+        if asleep {
+            if let w = store.leoExpectedWake {
+                wakeValue = "ab ca. \(TimeFmt.hm(TimeFmt.minuteOfDay(w)))"
+                let left = Int(w.timeIntervalSince(now) / 60)
+                wakeSub = left > 0 ? "in \(TimeFmt.duration(left))" : "schläft länger"
+            } else {
+                wakeValue = "–"; wakeSub = "unbekannt"
+            }
+        } else if let n = next, let s = l.since {
+            wakeValue = TimeFmt.duration(max(0, Int(n.timeIntervalSince(s) / 60)))
+            wakeSub = "noch \(TimeFmt.duration(max(0, Int(n.timeIntervalSince(now) / 60))))"
+        } else {
+            wakeValue = "–"; wakeSub = "ohne Prognose"
+        }
+        // Nächster Schlaf
+        let nextValue: String
+        let nextSub: String
+        if let n = next {
+            let a = TimeFmt.minuteOfDay(n)
+            nextValue = "\(TimeFmt.hm(a))–\(TimeFmt.hm(a + store.nextNapMinutes))"
+            nextSub = "ca. \(TimeFmt.duration(store.nextNapMinutes))" + (l.nextPlanMinutes == nil ? " (geschätzt)" : "")
+        } else {
+            nextValue = "–"; nextSub = asleep ? "nach dem Aufwachen" : "keine Prognose"
+        }
+        return HStack(spacing: 8) {
+            tile(asleep ? "Schläft seit" : "Wach seit", current, l.since.map { "seit \(TimeFmt.hm(TimeFmt.minuteOfDay($0)))" } ?? "")
+            tile("Wachphase", wakeValue, wakeSub)
+            tile("Nächster Schlaf", nextValue, nextSub)
+        }
+    }
+
+    private func tile(_ label: String, _ value: String, _ sub: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption2.weight(.semibold)).foregroundStyle(TW.muted)
+            Text(value).font(.subheadline.weight(.heavy)).foregroundStyle(TW.ink)
+                .lineLimit(1).minimumScaleFactor(0.7)
+            Text(sub).font(.caption2).foregroundStyle(TW.muted).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(TW.bg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
@@ -496,7 +638,7 @@ struct LeoStrip: View {
         // Nächster Schlaf laut Napper
         if store.leo.asleep != true, let n = store.leo.nextSleep, n > store.now, cal.isDate(n, inSameDayAs: day) {
             let a = m(n)
-            out.append(Seg(from: a, to: a + store.typicalNapMinutes, guess: true))
+            out.append(Seg(from: a, to: a + store.nextNapMinutes, guess: true))
         }
         return out
     }
@@ -552,11 +694,11 @@ struct NapperSetupView: View {
     @Environment(Store.self) private var store
 
     private let steps: [(String, String)] = [
-        ("Kurzbefehl anlegen", "Kurzbefehle öffnen › Plus › neuer Kurzbefehl. Name: „Leo für Tagwerk“."),
+        ("Kurzbefehl anlegen", "Kurzbefehle öffnen › Plus › neuer Kurzbefehl. Name: „Schlaf für Tagwerk“."),
         ("Napper-Aktion", "Aktion „Aktueller Schlafstatus“ von Napper hinzufügen. „Beim Ausführen anzeigen“ ausschalten."),
-        ("Tagwerk-Aktion", "Aktion „Leo-Status melden“ von Tagwerk darunter hinzufügen. Bei Status die Variable „Schlafstatus“ antippen und „State“ wählen. Bei Seit „Since“, bei Nächster Schlaf „Next sleep at“."),
-        ("Eine Automation für alles", "Automation › Plus › App › „Wird geöffnet“. Dort Tagwerk UND deine Apps auswählen, die du oft öffnest (z. B. WhatsApp, YouTube, Twitch, Safari, Instagram). „Sofort ausführen“ an, „Bei Ausführung benachrichtigen“ aus › Kurzbefehl „Leo für Tagwerk“. Jedes Mal, wenn du eine davon öffnest, holt Tagwerk still Leos Status."),
-        ("Optional: feste Zeiten", "Wenn du länger nicht aufs Handy schaust: ein, zwei Automationen „Tageszeit“ zu Leos üblichen Aufwachzeiten reichen. Kein Muss."),
+        ("Tagwerk-Aktion", "Aktion „Schlafstatus melden“ von Tagwerk darunter hinzufügen. Bei Status die Variable „Schlafstatus“ antippen und „State“ wählen. Bei Seit „Since“, bei Nächster Schlaf „Next sleep at“. Über den Pfeil › bei Nächster Schlaf (Details) „Next sleep“."),
+        ("Eine Automation für alles", "Automation › Plus › App › „Wird geöffnet“. Dort Tagwerk UND deine Apps auswählen, die du oft öffnest (z. B. WhatsApp, YouTube, Twitch, Safari, Instagram). „Sofort ausführen“ an, „Bei Ausführung benachrichtigen“ aus › Kurzbefehl „Schlaf für Tagwerk“. Jedes Mal, wenn du eine davon öffnest, holt Tagwerk still den Schlafstatus."),
+        ("Optional: feste Zeiten", "Wenn du länger nicht aufs Handy schaust: ein, zwei Automationen „Tageszeit“ zu den üblichen Aufwachzeiten reichen. Kein Muss."),
         ("Testen", "Kurzbefehl einmal antippen. Hier unten steht dann, was angekommen ist.")
     ]
 
@@ -583,6 +725,8 @@ struct NapperSetupView: View {
                     LabeledContent("Status", value: store.leo.state ?? "–")
                     LabeledContent("Seit", value: store.leo.since.map { TimeFmt.hm(TimeFmt.minuteOfDay($0)) } ?? "–")
                     LabeledContent("Nächster Schlaf", value: store.leo.nextSleep.map { TimeFmt.hm(TimeFmt.minuteOfDay($0)) } ?? "–")
+                    LabeledContent("Next sleep", value: store.leo.nextInfo ?? "–")
+                    LabeledContent("Geplante Dauer", value: store.leo.nextPlanMinutes.map { TimeFmt.duration($0) } ?? "nicht erkannt")
                     LabeledContent("Abgerufen", value: TimeFmt.hm(TimeFmt.minuteOfDay(f)))
                     LabeledContent("Erkannt als", value: store.leo.asleep == true ? "schläft" : "wach")
                 } else {

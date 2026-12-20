@@ -87,7 +87,7 @@ struct TaskItem: Codable, Identifiable, Hashable {
     var kidRide: KidRide? = nil
     /// Abgehakt in „Habe ich alles?“
     var packed: [String]? = nil
-    /// Startet, sobald Leo aufwacht (Napper), statt zu fester Uhrzeit
+    /// Startet, sobald Kind aufwacht (Napper), statt zu fester Uhrzeit
     var afterLeo: Bool? = nil
     /// Uhrzeit wurde beim Aufwachen gesetzt
     var leoTimed: Bool? = nil

@@ -145,7 +145,7 @@ struct TodayView: View {
                 }
                 if a.travel > 0 {
                     Button { store.showAufbruch = true } label: {
-                        Label(a.tripID != nil ? "Ausflug und Aufbruch ansehen" : "Aufbruch ansehen", systemImage: "figure.walk")
+                        Label(store.trip(a.tripID).map { "\($0.wayLabel) und Aufbruch ansehen" } ?? "Aufbruch ansehen", systemImage: "figure.walk")
                             .font(.subheadline.weight(.bold)).foregroundStyle(.white)
                             .frame(maxWidth: .infinity).padding(.vertical, 10)
                             .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
@@ -292,7 +292,7 @@ struct TimelineRowView: View {
                     if a.optional {
                         Pill(text: "Optional", bg: TW.line, fg: TW.muted)
                     } else {
-                        Pill(text: a.tripID != nil ? "Ausflug" : (a.source == .termin ? "Termin" : "Anker"), bg: a.tripID != nil ? TW.orange : TW.ink2, fg: a.tripID != nil ? TW.ink : .white)
+                        Pill(text: store.trip(a.tripID)?.wayLabel ?? (a.source == .termin ? "Termin" : "Anker"), bg: a.tripID != nil ? TW.orange : TW.ink2, fg: a.tripID != nil ? TW.ink : .white)
                     }
                 }
                 .contentShape(Rectangle())
@@ -357,7 +357,7 @@ struct TimelineRowView: View {
     }
 }
 
-/// Wetter und Kind: „Leo anziehen“ und „Ideen“.
+/// Wetter und Kind: „Kind anziehen“ und „Ideen“.
 struct KidWeatherCard: View {
     @Environment(Store.self) private var store
     @State private var weather = WeatherService.shared

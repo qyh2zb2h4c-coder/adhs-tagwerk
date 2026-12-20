@@ -62,7 +62,7 @@ enum AppleAI {
 struct KIHalt {
     @Guide(description: "Ort oder Geschäft, so wie im Text genannt, mit Stadt falls genannt, z. B. 'IKEA Fürth' oder 'Selgros'")
     var ort: String
-    @Guide(description: "Was dort erledigt wird, kurz, z. B. '2 Eulen für Leo' oder 'Einkäufe'. Sonst leerer Text.")
+    @Guide(description: "Was dort erledigt wird, kurz, z. B. '2 Bodys fürs Kind' oder 'Einkäufe'. Sonst leerer Text.")
     var zweck: String
 }
 
@@ -75,7 +75,7 @@ struct KIEintrag {
     var art: String
     @Guide(description: "Nur bei Ausflug: die Orte in der Reihenfolge, in der man hinfährt. Sonst leere Liste.")
     var halte: [KIHalt]
-    @Guide(description: "true, wenn ein Kind mitkommt (z. B. 'ich nehme Leo mit'), sonst false")
+    @Guide(description: "true, wenn ein Kind mitkommt (z. B. 'ich nehme die Kleine mit'), sonst false")
     var kindDabei: Bool
     @Guide(description: "Zeitangabe nur wenn im Text genannt: 'heute', 'heute abend', 'morgen', 'morgen früh', 'übermorgen', 'wochenende' oder eine Uhrzeit wie 'heute 14:30'. Sonst leerer Text.")
     var wann: String

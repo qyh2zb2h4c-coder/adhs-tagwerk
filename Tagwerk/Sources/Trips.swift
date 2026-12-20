@@ -30,7 +30,7 @@ struct TripStop: Codable, Identifiable, Hashable {
     var resolvedFor: String? = nil
     /// So lange bleibst du dort
     var minutes: Int = 30
-    /// Was du dort erledigst, z. B. „2 Eulen für Leo“
+    /// Was du dort erledigst, z. B. „Windeln kaufen“
     var todo: String = ""
 
     var coordinate: CLLocationCoordinate2D? {
@@ -47,6 +47,8 @@ extension TaskItem {
     var tripStops: [TripStop] { stops ?? [] }
     var isTrip: Bool { !(stops ?? []).isEmpty }
     var kidAlong: Bool { withKid ?? false }
+    /// Ohne Kind ist es eine Besorgung, mit Kind ein Ausflug.
+    var wayLabel: String { kidAlong ? "Ausflug" : "Besorgung" }
 }
 
 /// Ein Halt mit errechneten Zeiten.

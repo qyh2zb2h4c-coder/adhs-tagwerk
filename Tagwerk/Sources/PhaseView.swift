@@ -5,7 +5,7 @@ struct PhaseView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     @AppStorage("miniDone") private var miniDoneRaw: String = ""
-    @State private var newTitle = "Eingewöhnung Krippe"
+    @State private var newTitle = "Übergangsphase"
     @State private var newDays = 14
 
     var body: some View {
