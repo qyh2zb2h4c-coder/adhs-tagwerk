@@ -2,6 +2,8 @@ import SwiftUI
 
 struct TodayView: View {
     @Environment(Store.self) private var store
+    @State private var packFor: IDBox? = nil
+    @State private var wearFor: IDBox? = nil
 
     var body: some View {
         let plan = store.plan(store.today)
@@ -14,7 +16,9 @@ struct TodayView: View {
                     WorkAskCard()
                     ClockiStatusLine()
                     if let reset = log.resetAt { resetBanner(reset) }
+                    LeoCard()
                     nextAnchorCard(plan)
+                    KidWeatherCard()
                     freizeitCard(plan)
                     BigButton(title: "Plan ist geplatzt", systemImage: "arrow.triangle.2.circlepath") {
                         store.showReset = true
@@ -36,6 +40,18 @@ struct TodayView: View {
             }
             .background(TW.bg)
             .toolbar(.hidden, for: .navigationBar)
+            .sheet(item: $packFor) { b in
+                NavigationStack { PackListView(taskID: b.id) }
+            }
+            .sheet(item: $wearFor) { b in
+                NavigationStack {
+                    if let t = store.task(b.id), let p = store.tripPlan(t) {
+                        KidWearView(day: t.day, from: p.leaveHome, to: p.homeAt, place: t.title)
+                    } else {
+                        KidWearView()
+                    }
+                }
+            }
         }
     }
 
@@ -107,9 +123,29 @@ struct TodayView: View {
                         Pill(text: "\(TimeFmt.duration(left)) frei", bg: .white.opacity(0.15), fg: .white)
                     }
                 }
+                if let t = store.trip(a.tripID) {
+                    Text(t.tripStops.map(\.displayName).joined(separator: " → "))
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
+                    Button { packFor = IDBox(id: t.id) } label: {
+                        Label("Habe ich alles?", systemImage: "checklist")
+                            .font(.body.weight(.heavy)).foregroundStyle(TW.ink)
+                            .frame(maxWidth: .infinity).padding(.vertical, 12)
+                            .background(TW.orange, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain)
+                    if t.kidAlong {
+                        Button { wearFor = IDBox(id: t.id) } label: {
+                            Label("\(store.settings.kidName?.isEmpty == false ? store.settings.kidName! : "Kind") anziehen", systemImage: "tshirt.fill")
+                                .font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                                .frame(maxWidth: .infinity).padding(.vertical, 10)
+                                .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
                 if a.travel > 0 {
                     Button { store.showAufbruch = true } label: {
-                        Label("Aufbruch ansehen", systemImage: "figure.walk")
+                        Label(a.tripID != nil ? "Ausflug und Aufbruch ansehen" : "Aufbruch ansehen", systemImage: "figure.walk")
                             .font(.subheadline.weight(.bold)).foregroundStyle(.white)
                             .frame(maxWidth: .infinity).padding(.vertical, 10)
                             .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
@@ -229,11 +265,14 @@ struct TimelineRowView: View {
     let row: TimelineRow
     var day: Date? = nil
     @State private var editAnchor: DayAnchor? = nil
+    @State private var editTrip: TaskItem? = nil
 
     var body: some View {
         switch row.kind {
         case .anchor(let a):
-            Button { editAnchor = a } label: {
+            Button {
+                if let t = store.trip(a.tripID) { editTrip = t } else { editAnchor = a }
+            } label: {
                 line(time: a.minute, dot: a.optional ? TW.bar : TW.ink2) {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 4) {
@@ -243,13 +282,17 @@ struct TimelineRowView: View {
                                 .multilineTextAlignment(.leading)
                         }
                         if let c = a.calendarName { Text(c).font(.caption).foregroundStyle(TW.muted) }
-                        if a.duration >= 60 { Text("bis \(TimeFmt.hm(a.minute + a.duration))").font(.caption).foregroundStyle(TW.muted) }
+                        if let t = store.trip(a.tripID), let p = store.tripPlan(t) {
+                            Text(p.legs.map { "\(TimeFmt.hm($0.arrive)) \($0.stop.displayName)" }.joined(separator: " · "))
+                                .font(.caption).foregroundStyle(TW.muted).multilineTextAlignment(.leading)
+                            Text("zurück etwa \(TimeFmt.hm(p.homeAt))").font(.caption).foregroundStyle(TW.muted)
+                        } else if a.duration >= 60 { Text("bis \(TimeFmt.hm(a.minute + a.duration))").font(.caption).foregroundStyle(TW.muted) }
                     }
                     Spacer()
                     if a.optional {
                         Pill(text: "Optional", bg: TW.line, fg: TW.muted)
                     } else {
-                        Pill(text: a.source == .termin ? "Termin" : "Anker", bg: TW.ink2, fg: .white)
+                        Pill(text: a.tripID != nil ? "Ausflug" : (a.source == .termin ? "Termin" : "Anker"), bg: a.tripID != nil ? TW.orange : TW.ink2, fg: a.tripID != nil ? TW.ink : .white)
                     }
                 }
                 .contentShape(Rectangle())
@@ -258,6 +301,7 @@ struct TimelineRowView: View {
             .sheet(item: $editAnchor) { x in
                 AnchorEditSheet(anchor: x, day: day ?? store.today).presentationDetents([.medium, .large])
             }
+            .sheet(item: $editTrip) { t in TaskEditSheet(task: t) }
         case .leave(let a, let away):
             line(time: away, dot: TW.orange) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -310,5 +354,53 @@ struct TimelineRowView: View {
             content()
         }
         .padding(.vertical, 10)
+    }
+}
+
+/// Wetter und Kind: „Leo anziehen“ und „Ideen“.
+struct KidWeatherCard: View {
+    @Environment(Store.self) private var store
+    @State private var weather = WeatherService.shared
+    @State private var showWear = false
+    @State private var showIdeas = false
+
+    private var kidName: String? { (store.settings.kidName?.isEmpty == false) ? store.settings.kidName : nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                if let w = weather.now {
+                    Image(systemName: w.symbol).font(.title).foregroundStyle(TW.orange).symbolRenderingMode(.multicolor)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(w.tempText) · \(w.feelsText)").font(.headline)
+                        Text(w.text + (w.rainProb >= 30 ? ", Regen \(w.rainProb) %" : "")).font(.subheadline).foregroundStyle(TW.muted)
+                    }
+                } else {
+                    Image(systemName: "cloud.sun").font(.title).foregroundStyle(TW.muted)
+                    Text(weather.loading ? "Wetter wird geladen …" : "Wetter gerade nicht verfügbar").font(.subheadline).foregroundStyle(TW.muted)
+                }
+                Spacer()
+            }
+            HStack(spacing: 10) {
+                Button { showWear = true } label: {
+                    Label(kidName.map { "\($0) anziehen" } ?? "Kind anziehen", systemImage: "tshirt.fill")
+                        .font(.subheadline.weight(.bold)).foregroundStyle(TW.ink)
+                        .frame(maxWidth: .infinity).padding(.vertical, 11)
+                        .background(TW.orangeSoft, in: RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+                Button { showIdeas = true } label: {
+                    Label(kidName.map { "Ideen mit \($0)" } ?? "Ideen mit Kind", systemImage: "sparkles")
+                        .font(.subheadline.weight(.bold)).foregroundStyle(TW.ink)
+                        .frame(maxWidth: .infinity).padding(.vertical, 11)
+                        .background(TW.orangeSoft, in: RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .card()
+        .task { await weather.refresh() }
+        .sheet(isPresented: $showWear) { NavigationStack { KidWearView() } }
+        .sheet(isPresented: $showIdeas) { NavigationStack { IdeasView() } }
     }
 }

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CoreLocation
 import SwiftUI
 
 enum AppTab: Hashable { case heute, plan, kopf, machen, ich }
@@ -19,6 +20,8 @@ private struct Snapshot: Codable {
     var freizeit: Freizeit?
     var quotas: [WorkQuota]?
     var bookings: [QuotaBooking]?
+    var packMemory: [String: [String]]?
+    var leo: LeoData?
 }
 
 @Observable
@@ -44,6 +47,10 @@ final class Store {
     var travelCache: [String: Int] = [:] { didSet { save() } }
     var quotas: [WorkQuota] = [] { didSet { save() } }
     var bookings: [QuotaBooking] = [] { didSet { save() } }
+    /// Was du in „Habe ich alles?“ für einen Ort ergänzt hast
+    var packMemory: [String: [String]] = [:] { didSet { save() } }
+    /// Letzter Stand aus Napper
+    var leo = LeoData() { didSet { save() } }
     /// Läuft gerade Freizeit? Dann deutlichere Erinnerungen.
     var freizeit: Freizeit? = nil { didSet { save(); if !loading { refreshNotifications() } } }
 
@@ -89,6 +96,8 @@ final class Store {
                 freizeit = s.freizeit
                 quotas = s.quotas ?? []
                 bookings = s.bookings ?? []
+                packMemory = s.packMemory ?? [:]
+                leo = s.leo ?? LeoData()
                 return
             }
             // Nicht lesbar: Sicherung behalten statt Daten zu verlieren
@@ -102,7 +111,8 @@ final class Store {
         guard !loading else { return }
         let s = Snapshot(tasks: tasks, anchors: anchors, chores: chores, phase: phase, logs: logs,
                          overrides: overrides, settings: settings, prepSamples: prepSamples,
-                         ratios: ratios, companions: companions, travelCache: travelCache, freizeit: freizeit, quotas: quotas, bookings: bookings)
+                         ratios: ratios, companions: companions, travelCache: travelCache, freizeit: freizeit, quotas: quotas, bookings: bookings,
+                         packMemory: packMemory, leo: leo)
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         if let data = try? enc.encode(s) {
@@ -214,6 +224,7 @@ final class Store {
             if let d = list[i].day, d < t, list[i].kind != .termin {
                 list[i].day = t
                 list[i].time = nil
+                list[i].leoTimed = nil
                 changed = true
             }
         }
@@ -304,7 +315,20 @@ final class Store {
             d.hidden = !isMine(c)
             out.append(d)
         }
-        for t in tasks where t.kind == .termin && !t.isDone && t.day == day {
+        for t in tasks where t.isTrip && !t.isDone && t.day == day {
+            guard let p = TripMath.plan(t, day: day, cache: travelCache), let m = t.time else { continue }
+            var d = DayAnchor(id: t.id.uuidString, title: t.title, minute: m,
+                              travel: p.firstDrive + p.early + p.kidBuffer,
+                              duration: max(p.lastLeave - m, 15), source: .termin)
+            d.drive = p.firstDrive
+            d.early = p.early + p.kidBuffer
+            d.live = p.firstLive
+            d.key = t.id.uuidString
+            d.important = t.isPick
+            d.tripID = t.id
+            out.append(d)
+        }
+        for t in tasks where t.kind == .termin && !t.isDone && t.day == day && !t.isTrip {
             if let m = t.time {
                 var d = DayAnchor(id: t.id.uuidString, title: t.title, minute: m, travel: 0, duration: max(t.minutes, 30), source: .termin)
                 d.key = t.id.uuidString
@@ -342,11 +366,106 @@ final class Store {
                 }
             }
         }
+        if await refreshTrips() { changed = true }
         let keep = Set([TimeFmt.dayKey(today), TimeFmt.dayKey(tomorrow)])
         let old = travelCache.keys.filter { k in !keep.contains(where: { k.hasSuffix($0) }) }
         if !old.isEmpty { for k in old { travelCache.removeValue(forKey: k) }; changed = true }
         if changed { refreshNotifications() }
         scheduleBackgroundRefresh()
+    }
+
+    // MARK: Ausflüge
+
+    func trip(_ id: UUID?) -> TaskItem? {
+        guard let id else { return nil }
+        return tasks.first { $0.id == id && $0.isTrip }
+    }
+
+    func tripPlan(_ t: TaskItem) -> TripPlan? {
+        guard let day = t.day else { return nil }
+        return TripMath.plan(t, day: day, cache: travelCache)
+    }
+
+    /// Sucht für Halte ohne Adresse den passenden Ort in Apple Karten,
+    /// jeweils in der Nähe des vorigen Halts (sonst Zuhause bzw. Nürnberg).
+    func resolveStops() async {
+        let home = await TravelService.shared.homeCoordinate(settings.homeAddress)
+        for t in tasks where t.isTrip && !t.isDone {
+            var stops = t.tripStops
+            var near = home
+            var changed = false
+            for i in stops.indices {
+                if stops[i].isResolved, let c = stops[i].coordinate { near = c; continue }
+                let q = stops[i].address?.isEmpty == false && stops[i].resolvedFor == stops[i].place ? stops[i].address! : stops[i].place
+                if let hit = await TravelService.shared.search(q, near: near, radiusKm: 60, limit: 1).first {
+                    stops[i].address = hit.address
+                    stops[i].lat = hit.lat
+                    stops[i].lon = hit.lon
+                    stops[i].mapName = hit.name
+                    stops[i].resolvedFor = stops[i].place
+                    near = CLLocationCoordinate2D(latitude: hit.lat, longitude: hit.lon)
+                    changed = true
+                }
+            }
+            if changed, let i = index(t.id) {
+                tasks[i].stops = stops
+            }
+        }
+    }
+
+    /// Fahrzeiten aller Etappen von Ausflügen heute und morgen. true, wenn sich etwas geändert hat.
+    private func refreshTrips() async -> Bool {
+        if tasks.contains(where: { $0.isTrip && !$0.isDone && $0.tripStops.contains { !$0.isResolved } }) {
+            await resolveStops()
+        }
+        let homeText = settings.homeAddress?.trimmingCharacters(in: .whitespaces)
+        let hasHome = !(homeText ?? "").isEmpty
+        var home: CLLocationCoordinate2D? = nil
+        if hasHome { home = await TravelService.shared.coordinate(for: homeText!) }
+        let useLoc = settings.useLocation ?? false
+        var changed = false
+        for day in [today, tomorrow] {
+            for t in tasks where t.isTrip && !t.isDone && t.day == day && t.time != nil {
+                guard let p = TripMath.plan(t, day: day, cache: travelCache) else { continue }
+                let stops = t.tripStops
+                // Hinfahrt
+                if let dest = stops[0].coordinate,
+                   let depart = Calendar.german.date(byAdding: .minute, value: p.leaveHome, to: day), depart > now.addingTimeInterval(-600) {
+                    let soon = depart.timeIntervalSince(now) < 90 * 60
+                    let src: CLLocationCoordinate2D? = (useLoc && soon && TravelService.shared.locationAllowed) ? nil : home
+                    if src != nil || (useLoc && soon) {
+                        if let m = await TravelService.shared.driveMinutes(from: src, to: dest, departure: depart) {
+                            let k = TripMath.key(t.id, 0, day)
+                            if travelCache[k] != m { travelCache[k] = m; changed = true }
+                        }
+                    }
+                }
+                // Zwischen den Halten
+                for i in 1..<max(stops.count, 1) where i < stops.count {
+                    guard let a = stops[i - 1].coordinate, let b = stops[i].coordinate,
+                          let depart = Calendar.german.date(byAdding: .minute, value: p.legs[i - 1].leave, to: day) else { continue }
+                    if let m = await TravelService.shared.driveMinutes(from: a, to: b, departure: depart) {
+                        let k = TripMath.key(t.id, i, day)
+                        if travelCache[k] != m { travelCache[k] = m; changed = true }
+                    }
+                }
+                // Heimweg
+                if let home, let last = stops.last?.coordinate,
+                   let depart = Calendar.german.date(byAdding: .minute, value: p.lastLeave, to: day) {
+                    if let m = await TravelService.shared.driveMinutes(from: last, to: home, departure: depart) {
+                        let k = TripMath.key(t.id, stops.count, day)
+                        if travelCache[k] != m { travelCache[k] = m; changed = true }
+                    }
+                }
+            }
+        }
+        return changed
+    }
+
+    /// Fester Anker, der vor der Rückkehr eines Ausflugs liegt (z. B. Mittagessen).
+    func tripConflict(_ t: TaskItem) -> DayAnchor? {
+        guard let day = t.day, let p = tripPlan(t), let start = t.time else { return nil }
+        return fixedAnchors(on: day).first { $0.tripID != t.id && $0.minute > start && $0.minute - $0.travel < p.homeAt }
     }
 
     /// Nächster Zeitpunkt, an dem eine Neuberechnung im Hintergrund hilft.
@@ -468,8 +587,8 @@ final class Store {
     func plan(_ day: Date, extra: [TaskItem] = []) -> DayPlanResult {
         let isToday = day == today
         let list = tasks(on: day) + extra
-        let fixed = list.filter { $0.time != nil && $0.kind != .termin }
-        let flexible = list.filter { $0.time == nil }
+        let fixed = list.filter { $0.time != nil && $0.kind != .termin && !$0.isTrip }
+        let flexible = list.filter { $0.time == nil && $0.afterLeo != true }
         let startMin = isToday ? max(settings.dayStartHour * 60, nowMinute) : settings.dayStartHour * 60
         return DayPlanner.plan(anchors: anchors(on: day), fixed: fixed, flexible: flexible,
                                buffer: bufferFactor, prep: prepMinutes,
@@ -628,6 +747,21 @@ final class Store {
                 ]
                 if a.travel > 0 {
                     steps.append((prepMinutes, "Jetzt losfahren. Dann bist du \(a.early > 0 ? "\(a.early) Min vor" : "pünktlich um") \(TimeFmt.hm(a.minute)) da."))
+                }
+                if let t = trip(a.tripID) {
+                    steps.insert((-10, "Zeit für „Habe ich alles?“. Die Liste für \(t.title) liegt in Tagwerk bereit."), at: 1)
+                    // Unterwegs: rechtzeitig weiter zum nächsten Halt
+                    if let p = tripPlan(t) {
+                        for leg in p.legs.dropFirst() {
+                            let prev = p.legs[leg.index - 1]
+                            guard let at = Calendar.german.date(byAdding: .minute, value: prev.leave - 5, to: day) else { continue }
+                            let nid = "leave-\(TimeFmt.dayKey(day))-\(a.id)-stop\(leg.index)"
+                            leaveIDs.append(nid)
+                            Notify.schedule(id: nid, title: "Gleich weiter: \(leg.stop.displayName)",
+                                            body: "In 5 Minuten los, \(leg.drive) Min Fahrt. Dann bist du um \(TimeFmt.hm(leg.arrive)) dort." + (leg.stop.todo.isEmpty ? "" : " Dort: \(leg.stop.todo)."),
+                                            at: at)
+                        }
+                    }
                 }
                 if free {
                     steps.insert((-30, "Freizeit läuft. In 30 Minuten heißt es \(w.stop.lowercasedFirst) für \(a.title)."), at: 0)

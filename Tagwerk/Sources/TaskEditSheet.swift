@@ -9,6 +9,10 @@ struct TaskEditSheet: View {
     @State private var dayDate: Date
     @State private var timeDate: Date
     @State private var newStep = ""
+    @State private var stops: [TripStop]
+    @State private var withKid: Bool
+    @State private var ride: KidRide
+    @State private var afterLeo: Bool
     private let isNew: Bool
 
     init(task: TaskItem) {
@@ -19,6 +23,10 @@ struct TaskEditSheet: View {
         let m = task.time ?? 15 * 60
         _timeDate = State(initialValue: Calendar.german.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: Date()) ?? Date())
         isNew = Store.shared.task(task.id) == nil
+        _stops = State(initialValue: task.stops ?? [])
+        _withKid = State(initialValue: task.withKid ?? false)
+        _ride = State(initialValue: task.kidRide ?? Store.shared.settings.kidRide ?? .wagen)
+        _afterLeo = State(initialValue: task.afterLeo ?? false)
     }
 
     var body: some View {
@@ -37,13 +45,25 @@ struct TaskEditSheet: View {
                     Toggle("Bestimmter Tag", isOn: $hasDay)
                     if hasDay {
                         DatePicker("Tag", selection: $dayDate, displayedComponents: .date)
-                        Toggle("Feste Uhrzeit", isOn: $hasTime)
-                        if hasTime {
-                            DatePicker("Uhrzeit", selection: $timeDate, displayedComponents: .hourAndMinute)
+                        if store.napperOn && t.kind != .gedanke {
+                            Toggle("Wenn \(store.kidLabel) wach ist", isOn: $afterLeo)
+                                .tint(TW.orange)
+                        }
+                        if afterLeo && store.napperOn {
+                            Text(t.leoTimed == true && t.time != nil
+                                 ? "\(store.kidLabel) ist aufgewacht, Tagwerk hat \(TimeFmt.hm(t.time ?? 0)) eingeplant."
+                                 : "Keine feste Uhrzeit. Sobald Napper meldet, dass \(store.kidLabel) wach ist, rechnet Tagwerk Fertigmachen und Fahrt aus und sagt dir, wann ihr los müsst.")
+                                .font(.caption).foregroundStyle(TW.muted)
+                        } else {
+                            Toggle("Feste Uhrzeit", isOn: $hasTime)
+                            if hasTime {
+                                DatePicker("Uhrzeit", selection: $timeDate, displayedComponents: .hourAndMinute)
+                            }
                         }
                     }
                 }
                 .environment(\.locale, Locale(identifier: "de_DE"))
+                StopsEditor(stops: $stops, withKid: $withKid, ride: $ride)
                 if !t.questions.isEmpty {
                     Section("Offene Fragen") {
                         ForEach(t.questions, id: \.self) { q in Text(q).foregroundStyle(TW.orangeDark) }
@@ -102,8 +122,27 @@ struct TaskEditSheet: View {
         x.title = x.title.trimmingCharacters(in: .whitespaces)
         x.day = hasDay ? Calendar.german.startOfDay(for: dayDate) : nil
         x.time = hasDay && hasTime ? TimeFmt.minuteOfDay(timeDate) : nil
+        let leoOn = hasDay && afterLeo && store.napperOn
+        if leoOn {
+            x.afterLeo = true
+            x.time = t.leoTimed == true ? t.time : nil
+        } else {
+            x.afterLeo = nil
+            x.leoTimed = nil
+        }
         if x.day != nil { x.parked = false; x.whenLabel = nil }
+        let clean = stops.filter { !$0.place.trimmingCharacters(in: .whitespaces).isEmpty || $0.coordinate != nil }
+        x.stops = clean.isEmpty ? nil : clean
+        x.withKid = clean.isEmpty ? nil : withKid
+        x.kidRide = withKid ? ride : nil
         if isNew { store.add(x) } else { store.update(x) }
+        if !clean.isEmpty {
+            Task { @MainActor in
+                await store.resolveStops()
+                await store.refreshTravel()
+                store.refreshNotifications()
+            }
+        }
         dismiss()
     }
 }

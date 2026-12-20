@@ -121,7 +121,7 @@ struct KopfView: View {
     private func acceptedCard(_ n: Int) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("\(n) \(n == 1 ? "Eintrag" : "Einträge") übernommen.").font(.headline)
-            Text("Termine und Besorgungen findest du unter Plan. Offene Fragen kommen bei der nächsten Planung.")
+            Text("Termine, Ausflüge und Besorgungen findest du unter Plan, Ausflüge mit Uhrzeit auch auf Heute. Offene Fragen kommen bei der nächsten Planung.")
                 .font(.subheadline).foregroundStyle(TW.muted)
         }
         .card(TW.greenSoft)
@@ -147,6 +147,8 @@ struct KopfView: View {
             } else {
                 result = RuleThoughtParser.sentences(input)
             }
+            // Zusammenhängende Wege als EIN Ausflug, nicht in Einzelteile
+            result = RuleTripParser.merge(input, items: result, kidName: store.settings.kidName)
             seconds = Date().timeIntervalSince(started)
             usedAI = ai
             items = result
@@ -161,6 +163,7 @@ struct KopfView: View {
 
     private func accept() {
         var n = 0
+        var hasTrip = false
         for it in items {
             let r = RuleThoughtParser.resolve(it.when)
             if it.kind == .aufgabe, let chore = store.chores.first(where: { $0.title.lowercased() == it.title.lowercased() }) {
@@ -176,11 +179,24 @@ struct KopfView: View {
             t.source = it.source
             t.minutes = it.kind == .besorgung ? 20 : (it.kind == .termin ? 60 : 15)
             if it.kind == .gedanke { t.day = nil; t.time = nil }
+            if !it.stops.isEmpty {
+                t.stops = it.stops
+                t.withKid = it.withKid
+                t.minutes = it.stops.reduce(0) { $0 + $1.minutes }
+                if t.time != nil { t.kind = .termin; if t.day == nil { t.day = store.today } }
+                hasTrip = true
+            }
             store.add(t)
             n += 1
         }
         Haptics.success()
         accepted = n
+        if hasTrip {
+            Task { @MainActor in
+                await store.resolveStops()
+                await store.refreshTravel()
+            }
+        }
         items = []
         shown = 0
         text = ""
@@ -188,7 +204,9 @@ struct KopfView: View {
 }
 
 struct ThoughtRow: View {
+    @Environment(Store.self) private var store
     @Binding var item: ThoughtItem
+    private var kidName: String { (store.settings.kidName?.isEmpty == false) ? store.settings.kidName! : "Kind" }
     var onRemove: () -> Void
 
     private var kindColors: (Color, Color) {
@@ -204,15 +222,35 @@ struct ThoughtRow: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top) {
                 TextField("Titel", text: $item.title).font(.body.weight(.bold))
-                Button {
-                    Haptics.tap()
-                    item.kind = item.kind.next
-                } label: {
-                    Pill(text: item.kind.label, bg: kindColors.0, fg: kindColors.1)
+                if item.stops.isEmpty {
+                    Button {
+                        Haptics.tap()
+                        item.kind = item.kind.next
+                    } label: {
+                        Pill(text: item.kind.label, bg: kindColors.0, fg: kindColors.1)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Pill(text: "Ausflug", bg: TW.orange, fg: TW.ink)
                 }
-                .buttonStyle(.plain)
                 Button(action: onRemove) { Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(TW.muted) }
                     .buttonStyle(.plain).padding(.leading, 4)
+            }
+            if !item.stops.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(item.stops.enumerated()), id: \.element.id) { i, s in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("\(i + 1)").font(.caption.weight(.heavy)).frame(width: 22, height: 22)
+                                .background(TW.orange, in: Circle())
+                            Text(s.place).font(.subheadline.weight(.bold))
+                            if !s.todo.isEmpty { Text("· \(s.todo)").font(.subheadline).foregroundStyle(TW.muted) }
+                        }
+                    }
+                    if item.withKid {
+                        Label("\(kidName) kommt mit", systemImage: "figure.and.child.holdinghands")
+                            .font(.caption.weight(.bold)).foregroundStyle(TW.orangeDark)
+                    }
+                }
             }
             HStack(spacing: 6) {
                 if let w = item.when { Pill(text: w, bg: TW.ink2, fg: .white) }

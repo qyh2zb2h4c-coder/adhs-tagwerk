@@ -69,6 +69,46 @@ struct IchView: View {
                         }
                     }
                 }
+                Section {
+                    TextField("Name, z. B. Leo", text: Binding(
+                        get: { store.settings.kidName ?? "" },
+                        set: { store.settings.kidName = $0.isEmpty ? nil : $0 }))
+                    DatePicker("Geburtsdatum", selection: Binding(
+                        get: { store.settings.kidBirth ?? Calendar.german.date(byAdding: .month, value: -18, to: Date())! },
+                        set: { store.settings.kidBirth = Calendar.german.startOfDay(for: $0) }),
+                               in: ...Date(), displayedComponents: .date)
+                        .environment(\.locale, Locale(identifier: "de_DE"))
+                    if let age = KidWear.ageText(store.settings.kidBirth) {
+                        Text("Gerade \(age) alt").font(.caption).foregroundStyle(TW.muted)
+                    }
+                    Picker("Meist unterwegs im", selection: Binding(
+                        get: { store.settings.kidRide ?? .wagen },
+                        set: { store.settings.kidRide = $0 })) {
+                        ForEach(KidRide.allCases) { r in Text(r.label).tag(r) }
+                    }
+                    Toggle("Kalte Hände beachten (z. B. Raynaud)", isOn: Binding(
+                        get: { store.settings.coldHands ?? true },
+                        set: { store.settings.coldHands = $0 }))
+                    .tint(TW.orange)
+                    NavigationLink("Anziehen nach Wetter") { KidWearView() }
+                    NavigationLink("Ideen für euch zwei") { IdeasView() }
+                } header: {
+                    Text("Kind")
+                } footer: {
+                    Text("Für den Kleidungs-Tipp nach Wetter und Alter, die Packliste bei Ausflügen und Ideen, die zum Wetter passen. Warme Ideen kommen zuerst, wenn „Kalte Hände“ an ist.")
+                }
+                NapperSection()
+                Section {
+                    SecureField("Google-Places-Schlüssel (optional)", text: Binding(
+                        get: { store.settings.googleKey ?? "" },
+                        set: { store.settings.googleKey = $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0.trimmingCharacters(in: .whitespaces) }))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } header: {
+                    Text("Öffnungszeiten")
+                } footer: {
+                    Text("Ohne Schlüssel kommen die Öffnungszeiten aus OpenStreetMap, kostenlos. Mit eigenem Schlüssel aus der Google Cloud (Places API) nimmt Tagwerk die genaueren Zeiten von Google, auch an Feiertagen. Der Schlüssel bleibt nur auf deinem iPhone.")
+                }
                 Section("Planung") {
                     TextField("Dein Name", text: $store.settings.name)
                     Stepper("Morgen-Planung ab \(store.settings.morningHour):00", value: $store.settings.morningHour, in: 4...11)
